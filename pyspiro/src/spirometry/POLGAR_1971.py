@@ -33,6 +33,8 @@ class POLGAR_1971(PredictedValueReference):
     _coeffs_csv = 'polgar_1971_coefficients.csv'
     _coeffs_index = ('parameter', 'sex')
 
+    _UNITS = {"MVV": "L/min"}
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:

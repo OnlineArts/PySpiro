@@ -36,6 +36,8 @@ class WARWICK_1980(PredictedValueReference):
     _coeffs_csv = 'warwick_1980_coefficients.csv'
     _coeffs_index = ('parameter', 'sex')
 
+    _UNITS = {"FET": "s"}
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:

@@ -69,27 +69,27 @@ class SLIMAN_1981(RegressionReference):
         return RegressionResult(predicted, lln=predicted - 1.645 * sd, uln=predicted + 1.645 * sd,
                                 center=predicted, scale=sd, na=na)
 
-    def lms(self, sex, age, height, parameter=None, value=None):
+    def lms(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Not applicable — SLIMAN_1981 is a linear regression, not an LMS model."""
         return pandas.NA, pandas.NA, pandas.NA
 
-    def percent(self, sex, age, height, parameter=None, value=None):
+    def percent(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return measured value as % of the predicted value."""
         return self._percent(self._scalar_regression(sex, age, height, None, None, parameter), value)
 
-    def zscore(self, sex, age, height, parameter=None, value=None):
+    def zscore(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return z-score: (value - predicted) / SD."""
         return self._zscore(self._scalar_regression(sex, age, height, None, None, parameter), value)
 
-    def lln(self, sex, age, height, parameter=None):
+    def lln(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return lower limit of normal (predicted - 1.645 * SD)."""
         return self._lln(self._scalar_regression(sex, age, height, None, None, parameter))
 
-    def uln(self, sex, age, height, parameter=None):
+    def uln(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return upper limit of normal (predicted + 1.645 * SD)."""
         return self._uln(self._scalar_regression(sex, age, height, None, None, parameter))
 
-    def predicted(self, sex, age, height, parameter=None):
+    def predicted(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return the predicted value for the given inputs."""
         r = self._scalar_regression(sex, age, height, None, None, parameter)
         return pandas.NA if r is None else r.pred

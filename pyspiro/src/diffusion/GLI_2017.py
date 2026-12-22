@@ -36,9 +36,16 @@ class GLI_2017(SplineReference):
         KCO_trad = 4   # Traditional units (mL/min/mmHg/L)
         VA = 5
 
+    _UNITS = {
+        "TLCO": "mmol/min/kPa",
+        "DLCO": "mL/min/mmHg",
+        "KCO_SI": "mmol/min/kPa/L",
+        "KCO_trad": "mL/min/mmHg/L",
+    }
+
     _ARRAY_LMS = True
 
-    def lms(self, sex: int, age: float, height: float, parameter: int, value: float) -> tuple:
+    def lms(self, sex: int, age: float, height: float, parameter: int, value: float = None) -> tuple:
         """Return the (L, M, S) triplet for the given inputs."""
         return self._spline_lms(sex, age, height, None, parameter)
 

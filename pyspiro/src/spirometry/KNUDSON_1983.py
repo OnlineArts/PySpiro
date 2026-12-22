@@ -43,6 +43,9 @@ class KNUDSON_1983(PredictedValueReference):
     _coeffs_csv = 'knudson_1983_coefficients.csv'
     _coeffs_index = ('parameter', 'sex', 'age_group')
 
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        return self._AGE_MALE_RANGE if sex == self.Sex.MALE.value else self._AGE_FEMALE_RANGE
+
     _ARRAY_REGRESSION = True
 
     def _age_group(self, sex: int, age):
@@ -70,8 +73,7 @@ class KNUDSON_1983(PredictedValueReference):
         param_name = self.Parameters(parameter).name
         sex_name = self.Sex(sex).name.lower()
 
-        age_range = self._AGE_MALE_RANGE if sex == self.Sex.MALE.value else self._AGE_FEMALE_RANGE
-        age, na = self._validated(age, age_range, 'age')
+        age, na = self._validated(age, self._age_limits(sex, parameter), 'age')
         if self._all_na(na):
             return RegressionResult.missing()
 

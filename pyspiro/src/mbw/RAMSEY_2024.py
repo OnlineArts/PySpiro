@@ -4,7 +4,7 @@ from enum import Enum
 import numpy
 import pandas
 
-from ..reference import LMSReference
+from ..reference import LMSReference, _nan_if_missing
 
 
 class RAMSEY_2024(LMSReference):
@@ -60,6 +60,8 @@ class RAMSEY_2024(LMSReference):
         FRC = 2
 
     _AGE_RANGE = (2.0, 80.0)
+    _age_range = _AGE_RANGE
+    _UNITS = {"LCI": "turnovers"}
 
     # LCI — Table 2 coefficients
     _LCI_L                 = -0.3964
@@ -103,9 +105,10 @@ class RAMSEY_2024(LMSReference):
     def lms(self, sex: int, age: float, height: float, parameter: int,
             value: float = None) -> tuple:
         """Return (L, M, S) for the given inputs."""
-        age = self.validate_range(float(age), self._AGE_RANGE, 'age')
+        age = self.validate_range(age, self._AGE_RANGE, 'age')
         if age is pandas.NA:
             return pandas.NA, pandas.NA, pandas.NA
+        age, height = float(age), float(_nan_if_missing(height))
 
         p = self.Parameters(parameter)
 
@@ -120,8 +123,8 @@ class RAMSEY_2024(LMSReference):
             intercept = (self._FRC_M_INTERCEPT_MALE if sex == self.Sex.MALE.value
                          else self._FRC_M_INTERCEPT_FEMALE)
             M = math.exp(intercept + self._FRC_M_AGE_COEF * age
-                         + self._FRC_M_HEIGHT_COEF * float(height) + ms)
-            S = math.exp(self._FRC_S_INTERCEPT + self._FRC_S_HEIGHT_COEF * float(height))
+                         + self._FRC_M_HEIGHT_COEF * height + ms)
+            S = math.exp(self._FRC_S_INTERCEPT + self._FRC_S_HEIGHT_COEF * height)
             return self._FRC_L, M, S
 
         return pandas.NA, pandas.NA, pandas.NA
@@ -153,5 +156,5 @@ class RAMSEY_2024(LMSReference):
         return super()._metric_arrays(metric, l, m, s, value, na)
 
     def _metric_element_type(self, metric):
-        # percent() and zscore() compute with the Python floats of lms(); lln() and uln() with numpy
-        return float if metric in ('percent', 'zscore') else numpy.float64
+        # lln() and uln() compute with numpy, the other metrics with the Python floats of lms()
+        return numpy.float64 if metric in ('lln', 'uln') else float

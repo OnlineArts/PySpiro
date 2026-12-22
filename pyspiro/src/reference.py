@@ -1,11 +1,37 @@
 from abc import ABC, abstractmethod
 from enum import Enum
+import functools
 import inspect
 import math
+import sys
+import warnings
 
 import numpy
 import pandas
 from pandas import NA
+
+
+class UnitWarning(UserWarning):
+    """A measured ratio looks like a fraction where a percentage is expected, or the reverse."""
+
+
+def _is_missing(value) -> bool:
+    """True for a scalar input without a value: None, pandas.NA or NaN."""
+    return value is None or value is NA or value != value
+
+
+def _nan_if_missing(value):
+    """The scalar value, with None and pandas.NA as NaN (which arithmetic and math functions accept)."""
+    return math.nan if _is_missing(value) else value
+
+
+def _warn_caller(message: str, category):
+    """warnings.warn() attributed to the first caller outside this package."""
+    level, frame = 1, sys._getframe()
+    package = __name__.partition(".")[0]
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").partition(".")[0] == package:
+        level, frame = level + 1, frame.f_back
+    warnings.warn(message, category, stacklevel=level)
 
 
 def _int_array(series: pandas.Series) -> numpy.ndarray:
@@ -23,11 +49,11 @@ def _int_array(series: pandas.Series) -> numpy.ndarray:
 
 
 def _float_array(series: pandas.Series) -> numpy.ndarray:
-    """Convert a column like float() does per value."""
+    """Convert a column like float() does per value; None and pandas.NA become NaN."""
     values = series.to_numpy()
     if values.dtype.kind in "iubf":
         return values.astype(float)
-    return numpy.array([float(v) for v in values], dtype=float)
+    return numpy.array([float(_nan_if_missing(v)) for v in values], dtype=float)
 
 
 class _ComputeColumns:
@@ -59,8 +85,6 @@ class _ComputeColumns:
     sex = property(lambda self: self._list('sex'))
     age = property(lambda self: self._list('age'))
     height = property(lambda self: self._list('height'))
-    weight = property(lambda self: self._list('weight'))
-    weight_array = property(lambda self: self._array('weight'))
     sex_array = property(lambda self: self._array('sex'))
     age_array = property(lambda self: self._array('age'))
     height_array = property(lambda self: self._array('height'))
@@ -72,6 +96,12 @@ class _ComputeColumns:
         if self._cols['value'] is not None:
             return self._array('value')
         return numpy.full(len(self._df), default, dtype=float)
+
+    def weight_or(self, default):
+        return self._list('weight') if self._cols['weight'] is not None else default
+
+    def weight_array_or(self, default):
+        return self._array('weight') if self._cols['weight'] is not None else default
 
     def ethnicity_or(self, default):
         return self._list('ethnicity') if self._cols['ethnicity'] is not None else default
@@ -106,7 +136,10 @@ class Reference(ABC):
 
     Out-of-range handling is controlled by set_strategy():
         "ignore"  (default) — returns pd.NA for out-of-range inputs.
-        "closest"           — clamps to the nearest boundary value.
+        "closest"           — clamps to the nearest limit for which the
+                              equation has a value (of that sex and parameter).
+    A missing input (None, pd.NA or NaN) has no closest limit: the result is
+    missing (pd.NA or NaN) under both strategies.
 
     Argument conventions
     --------------------
@@ -117,10 +150,123 @@ class Reference(ABC):
                  race-neutral equations that do not stratify by ethnicity.
     parameter  : Parameters enum value (class-specific)
     value      : the measured value to evaluate
+    weight     : kg; only for equations that use it, see info()
+
+    percent(), zscore(), lln(), uln() and predicted() accept all of these as
+    keywords in every class (weight only where an equation uses it) and ignore
+    what the equation does not use. The positional order differs: equations
+    without ethnicity take the parameter in its place.
     """
 
     _strategy = "ignore"
     _silent = True
+
+    # Codes of the ethnicity argument (an Enum) for equations that need one, else None
+    Ethnicity = None
+
+    # ── Metadata, see info() ────────────────────────────────────────────────
+    _MODEL = "other"
+    # Names of the parameters that need the body weight for at least one sex and metric
+    _WEIGHT_PARAMETERS = ()
+    # Unit of volume ratios such as FEV1/FVC or RV/TLC: "%" (e.g. 80) or "fraction" (e.g. 0.8)
+    _RATIO_UNIT = "%"
+    # Units that do not follow from the parameter name: {parameter name: unit}
+    _UNITS = {}
+
+    _VOLUME_RATIOS = frozenset({"FEV1FVC", "FEV1FEV6", "FEV3FVC", "FEV075FVC", "RVTLC"})
+    _VOLUMES = frozenset({"FVC", "FEV05", "FEV075", "FEV1", "FEV3", "FEV6", "VC", "SVC", "FIVC",
+                          "FRC", "TLC", "RV", "ERV", "IC", "VA"})
+
+    @classmethod
+    @functools.lru_cache(maxsize=None)
+    def _quantity(cls, parameter) -> str:
+        """Name of the parameter without separators, bronchodilator prefix and variant suffix."""
+        name = cls.Parameters(parameter).name
+        for affix in ("pre_BD_", "post_BD_"):
+            name = name.removeprefix(affix)
+        for affix in ("_LLN", "_PCT", "_WT"):
+            name = name.removesuffix(affix)
+        return name.replace("_", "")
+
+    @classmethod
+    def unit(cls, parameter) -> str:
+        """Return the unit in which the parameter is measured and predicted, e.g. 'L', 'L/s', '%' or 'fraction'."""
+        name = cls.Parameters(parameter).name
+        if name in cls._UNITS:
+            return cls._UNITS[name]
+        quantity = cls._quantity(parameter)
+        if quantity in cls._VOLUME_RATIOS:
+            return cls._RATIO_UNIT
+        if quantity in cls._VOLUMES:
+            return "L"
+        if quantity.endswith("FVC"):
+            return "%"                      # flow/FVC ratios
+        if quantity.startswith(("FEF", "MEF", "MMEF", "PEF")):
+            return "L/s"
+        raise ValueError("%s: no unit declared for %s" % (cls.__name__, name))
+
+    @classmethod
+    def info(cls) -> dict:
+        """
+        Return machine-readable metadata of the equation class:
+
+        equation          : class name
+        domain            : 'spirometry', 'volumes', 'diffusion', 'oscillometry' or 'mbw'
+        model             : 'LMS', 'regression', 'centile lookup' or 'predicted value only'
+        ethnicity         : {name: code} of the required ethnicity codes, None if not used
+        weight_parameters : names of the parameters that need the body weight for at
+                            least one sex and metric; all others ignore it
+        units             : {parameter name: unit}
+
+        The age range depends on the sex and parameter, see age_range().
+        """
+        modules = cls.__module__.split(".")
+        return {
+            "equation": cls.__name__,
+            "domain": modules[-2] if len(modules) > 1 else "",
+            "model": cls._MODEL,
+            "ethnicity": None if cls.Ethnicity is None else {e.name: e.value for e in cls.Ethnicity},
+            "weight_parameters": tuple(cls._WEIGHT_PARAMETERS),
+            "units": {p.name: cls.unit(p) for p in cls.Parameters},
+        }
+
+    def _age_limits(self, sex: int, parameter):
+        """(min, max) age of one sex and parameter, or None. Subclasses with several ranges override this."""
+        return getattr(self, "_age_range", None)
+
+    def age_range(self, sex: int = None, parameter: int = None):
+        """
+        Return the (min, max) age in years covered by the equation, or None if
+        none is declared. Without sex or parameter the result spans all of
+        them; pass both for the range that the metrics apply.
+        """
+        sexes = [s.value for s in self.Sex] if sex is None else [sex]
+        parameters = list(self.Parameters) if parameter is None else [self.Parameters(parameter)]
+        limits = [self._age_limits(s, p) for s in sexes for p in parameters]
+        limits = [r for r in limits if r is not None]
+        if not limits:
+            return None
+        return min(r[0] for r in limits), max(r[1] for r in limits)
+
+    def _check_ratio_unit(self, parameter, value):
+        """
+        Warn (UnitWarning) if a measured volume ratio, scalar or array, has the
+        wrong scale. Volume ratios lie between 0 and 1, so a percentage of up
+        to 1.5 is as implausible as a fraction above 1.5.
+        """
+        if self._quantity(parameter) not in self._VOLUME_RATIOS:
+            return
+        percent = self._RATIO_UNIT == "%"
+        values = value if isinstance(value, numpy.ndarray) else [_nan_if_missing(value)]
+        if percent:
+            wrong = [v for v in values if 0 < v <= 1.5] if isinstance(values, list) else values[(values > 0) & (values <= 1.5)]
+        else:
+            wrong = [v for v in values if v > 1.5] if isinstance(values, list) else values[values > 1.5]
+        if len(wrong):
+            _warn_caller("%s: %s is expected %s, got %g%s" % (
+                type(self).__name__, self.Parameters(parameter).name,
+                "in percent (0-100)" if percent else "as a fraction (0-1)", wrong[0],
+                "" if len(wrong) == 1 else " (%d values)" % len(wrong)), UnitWarning)
 
     def set_strategy(self, strategy: str):
         """Set the out-of-range handling strategy ('ignore' or 'closest')."""
@@ -130,7 +276,7 @@ class Reference(ABC):
         return False
 
     def set_silence(self, silent: bool):
-        """Suppress (True) or enable (False) out-of-range warning messages."""
+        """Suppress (True, the default) or enable (False) the messages about out-of-range and clamped inputs."""
         self._silent = silent
 
     def get_strategy(self):
@@ -162,6 +308,17 @@ class Reference(ABC):
         """Return the upper limit of normal (95th percentile)."""
         pass
 
+    def predicted(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
+        """Return the predicted value (median or mean) for the given inputs."""
+        raise NotImplementedError("%s does not implement predicted()" % type(self).__name__)
+
+    def _value_at_z(self, z: float, sex: int, age: float, height: float, ethnicity, weight, parameter):
+        """
+        The value at the z-score z of the reference distribution (z = 0: the
+        predicted value), or pandas.NA if the equation does not provide it.
+        """
+        return NA
+
     def compute(self, df: pandas.DataFrame, parameter: int,
                 sex_col: str = 'sex', age_col: str = 'age', height_col: str = 'height',
                 value_col: str = None, ethnicity_col: str = None, weight_col: str = None,
@@ -189,9 +346,11 @@ class Reference(ABC):
                         HANKINSON_1999). For equations that accept but ignore
                         ethnicity (KUSTER_2008), omitting this defaults to 0.
         weight_col    : column name for body weight in kg.
-                        Required for SCHULZ_2013 lln/uln.
+                        Results that need the weight (see info()) are NA in rows
+                        without one, or everywhere if weight_col is not given.
         metrics       : tuple of metrics to compute, any subset of
-                        ('percent', 'zscore', 'lln', 'uln').  Default: all four.
+                        ('percent', 'zscore', 'lln', 'uln', 'predicted', 'lms').
+                        Default: the first four. 'lms' adds the columns L, M and S.
 
         Returns
         -------
@@ -217,27 +376,38 @@ class Reference(ABC):
             if 'ethnicity' in params:
                 kwargs['ethnicity'] = columns.ethnicity_or(0)
             if 'weight' in params:
-                kwargs['weight'] = columns.weight
+                kwargs['weight'] = columns.weight_or(None)
             if 'value' in params:
                 kwargs['value'] = columns.value_or(0.0)
-            result[metric] = self._rowwise(getattr(self, metric), kwargs, df.index)
+            self._add_metric(result, metric, self._rowwise(getattr(self, metric), kwargs, df.index))
 
         return pandas.DataFrame(result, index=df.index)
 
-    def _metric_params(self, metric_name) -> frozenset:
-        """Return the set of explicit (non-*args/**kwargs) parameter names of a metric method."""
+    @staticmethod
+    def _add_metric(result: dict, metric: str, column: pandas.Series):
+        """Add the column of a metric to the results of compute(); (L, M, S) triplets become three columns."""
+        if metric != 'lms':
+            result[metric] = column
+            return
+        triplets = column.tolist()
+        for i, name in enumerate('LMS'):
+            result[name] = pandas.Series([t[i] for t in triplets], index=column.index,
+                                         dtype=None if triplets else float)
+
+    def _metric_params(self, metric_name) -> dict:
+        """Return the explicit (non-*args/**kwargs) parameters of a metric method by name."""
         try:
             sig = inspect.signature(getattr(self, metric_name))
-            return frozenset(
-                n for n, p in sig.parameters.items()
+            return {
+                n: p for n, p in sig.parameters.items()
                 if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) and n != 'self'
-            )
+            }
         except (TypeError, AttributeError, ValueError):
-            return frozenset()
+            return {}
 
     def _check_compute_arguments(self, sig_cache: dict, value_col, weight_col):
         for metric, params in sig_cache.items():
-            if 'weight' in params and weight_col is None:
+            if 'weight' in params and weight_col is None and params['weight'].default is inspect.Parameter.empty:
                 raise ValueError(
                     f"{type(self).__name__}.{metric}() requires a weight argument; "
                     "pass weight_col='<column_name>' to compute()."
@@ -272,44 +442,47 @@ class Reference(ABC):
         return NA
 
     def validate_range(self, value: float, value_range: tuple, value_type: str = "value"):
-        if not self.check_range(value, value_range):
-            if not self._silent:
-                print("The given %s of %.2f does not fit to the defined %s range %.2f-%.2f" % (value_type, value, value_type, value_range[0], value_range[1]))
+        """
+        Return the value if it lies in the range. Otherwise return the closest
+        limit ('closest') or pandas.NA ('ignore'). A missing value (None,
+        pandas.NA, NaN) gives pandas.NA under both strategies.
+        """
+        if _is_missing(value):
+            return NA
+        if self.check_range(value, value_range):
+            return value
+        closest = value_range[0] if value <= value_range[0] else value_range[1]
+        self._report_out_of_range(value, closest, value_range, value_type)
+        return closest if self._strategy == "closest" else NA
 
-            if self._strategy == "closest":
-                old_value = value
-                if value <= value_range[0]:
-                    value = value_range[0]
-                else:
-                    value = value_range[1]
-                print("Set %s to %.2f from %.2f" % (value_type, value, old_value))
-            elif self._strategy == "ignore":
-                value = NA
-
-        return value
+    def _report_out_of_range(self, value, closest, value_range: tuple, value_type: str):
+        if self._silent:
+            return
+        print("The given %s of %.2f does not fit to the defined %s range %.2f-%.2f" % (value_type, value, value_type, value_range[0], value_range[1]))
+        if self._strategy == "closest":
+            print("Set %s to %.2f from %.2f" % (value_type, closest, value))
 
     def _validate_range_array(self, values, value_range: tuple, value_type: str = "value") -> tuple:
         """
         Array twin of validate_range(). Returns (values, na): the values,
         clamped to the range by the 'closest' strategy, and a boolean mask of
-        the entries that validate_range() would turn into NA ('ignore').
+        the entries that validate_range() would turn into NA (missing values,
+        and out-of-range values under 'ignore').
         """
         values = numpy.array(values, dtype=float)
-        with numpy.errstate(invalid="ignore"):
-            outside = ~((value_range[0] <= values) & (values <= value_range[1]))
-        na = numpy.zeros(values.shape, dtype=bool)
+        na = numpy.isnan(values)
+        outside = ~na & ~((value_range[0] <= values) & (values <= value_range[1]))
         if not outside.any():
             return values, na
-        for value in values[outside]:
-            # validate_range() also prints NaN as out of range; 'closest' then sets it to the upper limit
-            if not self._silent:
-                print("The given %s of %.2f does not fit to the defined %s range %.2f-%.2f" % (value_type, value, value_type, value_range[0], value_range[1]))
-            if self._strategy == "closest":
-                print("Set %s to %.2f from %.2f" % (value_type, value_range[0] if value <= value_range[0] else value_range[1], value))
+        given = values[outside]
+        closest = numpy.where(given <= value_range[0], value_range[0], value_range[1])
+        if not self._silent:
+            for value, limit in zip(given, closest):
+                self._report_out_of_range(value, limit, value_range, value_type)
         if self._strategy == "closest":
-            values[outside] = numpy.where(values[outside] <= value_range[0], value_range[0], value_range[1])
-        elif self._strategy == "ignore":
-            na = outside
+            values[outside] = closest
+        else:
+            na = na | outside
         return values, na
 
     class Sex(Enum):
@@ -333,48 +506,101 @@ class LMSReference(Reference):
         gli.percent(sex=1, age=40, height=175, parameter=1, value=3.0)  # keyword
     """
 
+    _MODEL = "LMS"
+
+    @staticmethod
+    @functools.lru_cache(maxsize=None)
+    def _lms_signature(cls) -> tuple:
+        """Names of the lms() parameters of a class, in order."""
+        return tuple(n for n in inspect.signature(cls.lms).parameters if n != 'self')
+
+    def _lms_and_value(self, args: tuple, kwargs: dict) -> tuple:
+        """
+        Call lms() with the arguments of a metric method. Returns (lms, value):
+        the (L, M, S) triplet, or None if the row is NA, and the measured value.
+        An ethnicity or weight keyword that lms() does not take is ignored.
+        """
+        names = self._lms_signature(type(self))
+        kwargs = {k: v for k, v in kwargs.items() if k in names or k not in ('ethnicity', 'weight')}
+        if 'value' not in names:
+            value = kwargs['value'] if 'value' in kwargs else args[-1]
+        elif len(args) > names.index('value'):
+            value = args[names.index('value')]
+        else:
+            value = kwargs.setdefault('value', None)
+        l, m, s = self.lms(*args, **kwargs)
+        if l is NA or m is NA or s is NA:
+            return None, value
+        return (l, m, s), value
+
+    def _check_measured(self, args: tuple, kwargs: dict, value):
+        """_check_ratio_unit() with the parameter taken from the arguments of a metric method."""
+        names = self._lms_signature(type(self))
+        if 'parameter' in kwargs:
+            self._check_ratio_unit(kwargs['parameter'], value)
+        elif 'parameter' in names:
+            self._check_ratio_unit(args[names.index('parameter')], value)
+
+    @staticmethod
+    def _percent(lms, value):
+        return NA if lms is None else round((value / lms[1]) * 100, 2)
+
+    @staticmethod
+    def _zscore(lms, value):
+        if lms is None:
+            return NA
+        l, m, s = lms
+        return (((value / m) ** l) - 1) / (l * s)
+
+    @staticmethod
+    def _centile(lms, z):
+        if lms is None:
+            return NA
+        l, m, s = lms
+        return numpy.exp(numpy.log(1 + z * l * s) / l + numpy.log(m))
+
     def percent(self, *args, **kwargs):
         """Return % of predicted median."""
-        l, m, s = self.lms(*args, **kwargs)
-        if l is pandas.NA or m is pandas.NA or s is pandas.NA:
-            return pandas.NA
-        value = kwargs['value'] if 'value' in kwargs else args[-1]
-        return round((value / m) * 100, 2)
+        lms, value = self._lms_and_value(args, kwargs)
+        if lms is not None:
+            self._check_measured(args, kwargs, value)
+        return self._percent(lms, value)
 
     def zscore(self, *args, **kwargs):
         """Return z-score."""
-        l, m, s = self.lms(*args, **kwargs)
-        if l is pandas.NA or m is pandas.NA or s is pandas.NA:
-            return pandas.NA
-        value = kwargs['value'] if 'value' in kwargs else args[-1]
-        return (((value / m) ** l) - 1) / (l * s)
+        lms, value = self._lms_and_value(args, kwargs)
+        if lms is not None:
+            self._check_measured(args, kwargs, value)
+        return self._zscore(lms, value)
 
     def lln(self, *args, **kwargs):
         """Return lower limit of normal (5th percentile)."""
-        l, m, s = self.lms(*args, **kwargs)
-        if l is pandas.NA or m is pandas.NA or s is pandas.NA:
-            return pandas.NA
-        return numpy.exp(numpy.log(1 - 1.645 * l * s) / l + numpy.log(m))
+        return self._centile(self._lms_and_value(args, kwargs)[0], -1.645)
 
     def uln(self, *args, **kwargs):
         """Return upper limit of normal (95th percentile)."""
-        l, m, s = self.lms(*args, **kwargs)
-        if l is pandas.NA or m is pandas.NA or s is pandas.NA:
-            return pandas.NA
-        return numpy.exp(numpy.log(1 + 1.645 * l * s) / l + numpy.log(m))
+        return self._centile(self._lms_and_value(args, kwargs)[0], 1.645)
+
+    def predicted(self, *args, **kwargs):
+        """Return the predicted median M."""
+        lms = self._lms_and_value(args, kwargs)[0]
+        return NA if lms is None else lms[1]
+
+    def _value_at_z(self, z, sex, age, height, ethnicity, weight, parameter):
+        lms = self._lms_and_value((), dict(sex=sex, age=age, height=height, ethnicity=ethnicity,
+                                           weight=weight, parameter=parameter))[0]
+        if lms is None:
+            return NA
+        l, m, s = lms
+        return m * numpy.exp(z * s) if l == 0 else m * ((1 + z * l * s) ** (1 / l))
 
     def all(self, *args, **kwargs):
         """Return (percent, zscore, lln, uln) in a single call."""
-        l, m, s = self.lms(*args, **kwargs)
-        if l is pandas.NA or m is pandas.NA or s is pandas.NA:
-            return pandas.NA, pandas.NA, pandas.NA, pandas.NA
-        value = kwargs['value'] if 'value' in kwargs else args[-1]
-        return (
-            round((value / m) * 100, 2),
-            (((value / m) ** l) - 1) / (l * s),
-            numpy.exp(numpy.log(1 - 1.645 * l * s) / l + numpy.log(m)),
-            numpy.exp(numpy.log(1 + 1.645 * l * s) / l + numpy.log(m)),
-        )
+        lms, value = self._lms_and_value(args, kwargs)
+        if lms is not None:
+            self._check_measured(args, kwargs, value)
+        return (self._percent(lms, value), self._zscore(lms, value),
+                self._centile(lms, -1.645), self._centile(lms, 1.645))
 
     def compute(self, df: pandas.DataFrame, parameter: int,
                 sex_col: str = 'sex', age_col: str = 'age', height_col: str = 'height',
@@ -397,7 +623,8 @@ class LMSReference(Reference):
                         argument (e.g. GLI_2012); ignored otherwise.
         weight_col    : accepted for API consistency with non-LMS equations; ignored.
         metrics       : tuple of metrics to compute, any subset of
-                        ('percent', 'zscore', 'lln', 'uln').  Default: all four.
+                        ('percent', 'zscore', 'lln', 'uln', 'predicted', 'lms').
+                        Default: the first four. 'lms' adds the columns L, M and S.
 
         Returns
         -------
@@ -447,7 +674,7 @@ class LMSReference(Reference):
 
         result = {}
         for metric in metrics:
-            result[metric] = self._rowwise(getattr(self, metric), kwargs, df.index)
+            self._add_metric(result, metric, self._rowwise(getattr(self, metric), kwargs, df.index))
 
         return pandas.DataFrame(result, index=df.index)
 
@@ -465,15 +692,21 @@ class LMSReference(Reference):
         owner = next(k for k in type(self).__mro__ if 'lms' in vars(k))
         if not vars(owner).get('_ARRAY_LMS', False):
             return False
-        return all(getattr(type(self), m, None) is getattr(LMSReference, m) for m in metrics)
+        return all(getattr(type(self), m, None) is getattr(LMSReference, m) for m in metrics if m != 'lms')
 
     def _compute_vectorised(self, columns, parameter, metrics, needs_ethnicity, index) -> pandas.DataFrame:
         ethnicity = columns.ethnicity_array() if needs_ethnicity else None
         l, m, s, na = self._lms_arrays(columns.sex_array, columns.age_array, columns.height_array,
                                        ethnicity, parameter)
         value = columns.value_array_or(0.0)
+        if 'percent' in metrics or 'zscore' in metrics:
+            self._check_ratio_unit(parameter, value[~na])
         result = {}
         for metric in metrics:
+            if metric == 'lms':
+                for name, values in zip('LMS', (l, m, s)):
+                    result[name] = _metric_column(values, na, index)
+                continue
             with numpy.errstate(all="ignore"):
                 values = self._metric_arrays(metric, l, m, s, value, na)
             if values is None:
@@ -492,8 +725,8 @@ class LMSReference(Reference):
 
     def _metric_arrays(self, metric, l, m, s, value, na):
         """
-        percent/zscore/lln/uln on arrays, with the expressions of the scalar
-        methods; None hands the metric back to the row-wise path.
+        percent/zscore/lln/uln/predicted on arrays, with the expressions of the
+        scalar methods; None hands the metric back to the row-wise path.
         """
         if metric == 'percent':
             # numpy rounding, as round() applies to the numpy.float64 that the scalar path computes
@@ -504,6 +737,8 @@ class LMSReference(Reference):
             return numpy.exp(numpy.log(1 - 1.645 * l * s) / l + numpy.log(m))
         if metric == 'uln':
             return numpy.exp(numpy.log(1 + 1.645 * l * s) / l + numpy.log(m))
+        if metric == 'predicted':
+            return m
         raise ValueError("unknown metric %r" % (metric,))
 
     def _lms_arrays(self, sex, age, height, ethnicity, parameter) -> tuple:
@@ -569,6 +804,9 @@ class SplineReference(LMSReference):
             for column in lookup.columns if column.endswith("_Mspline")
             for ages in [lookup[column].dropna().index]
         }
+
+    def _age_limits(self, sex: int, parameter):
+        return self._spline_age_ranges.get(self._spline_prefix(sex, parameter), self._age_range)
 
     def _spline_prefix(self, sex: int, parameter: int) -> str:
         return "%s_%ss" % (self.Parameters(parameter).name, self.Sex(sex).name.lower())
@@ -648,7 +886,7 @@ class SplineReference(LMSReference):
         if age is NA:
             return NA, NA, NA
         c = self._coefficients[self._spline_prefix(sex, parameter)]
-        return self._lms_equation(c, parameter, age, height, ethnicity, sspline, mspline, lspline)
+        return self._lms_equation(c, parameter, age, _nan_if_missing(height), ethnicity, sspline, mspline, lspline)
 
     def _sex_lms_arrays(self, sex: int, age, height, ethnicity, parameter) -> tuple:
         age, na, sspline, mspline, lspline = self._age_and_splines_array(sex, age, parameter)
@@ -664,7 +902,9 @@ class IntegerAgeLMSReference(LMSReference):
     (rspiro "agebound" tables: columns agebound, Lspline, Mspline, Sspline,
     gender (1 = male, 2 = female), f (parameter name)). The age is floored to
     the whole year for the spline look-up; the closed-form terms use the
-    exact age. Ages without a table row return NA.
+    exact age. A table may cover fewer ages than _AGE_RANGE for some sexes and
+    parameters; ages beyond its last row are out of range like those beyond
+    _AGE_RANGE (NA, or the last tabulated age with the 'closest' strategy).
 
         L = q0 + q1*ln(Age) + Lspline   (Lspline where tabulated)
         M = exp(a0 + a1*ln(Ht) + a2*ln(Age) + Mspline)
@@ -700,6 +940,35 @@ class IntegerAgeLMSReference(LMSReference):
     def _spline_table(self, sex: int, parameter):
         return self._spline_tables.get((self.Parameters(parameter).name, self._sex_to_gender(sex)))
 
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        """The ages of _AGE_RANGE for which the table of this sex and parameter has a row."""
+        key = (self.Parameters(parameter).name, self._sex_to_gender(sex))
+        cache = self.__dict__.setdefault('_age_limits_cache', {})
+        if key not in cache:
+            table = self._spline_tables.get(key)
+            ages = [] if table is None else table[['Mspline', 'Sspline']].dropna().index
+            cache[key] = self._AGE_RANGE if len(ages) == 0 else (
+                max(self._AGE_RANGE[0], int(min(ages))), min(self._AGE_RANGE[1], int(max(ages))))
+        return cache[key]
+
+    def _validated_age(self, sex: int, age, parameter) -> tuple:
+        """
+        Check an age (scalar or array) against _age_limits(). Returns (age, na).
+        Where the table ends before _AGE_RANGE, its last row covers the whole
+        year of age (93.5 years uses row 93).
+        """
+        limits = self._age_limits(sex, parameter)
+        if not isinstance(age, numpy.ndarray):
+            if not _is_missing(age) and limits[1] < age < min(limits[1] + 1, self._AGE_RANGE[1]):
+                return age, False
+            age = self.validate_range(age, limits, "age")
+            return age, age is NA
+        age = numpy.array(age, dtype=float)
+        na = numpy.zeros(len(age), dtype=bool)
+        check = ~((limits[1] < age) & (age < min(limits[1] + 1, self._AGE_RANGE[1])))
+        age[check], na[check] = self._validate_range_array(age[check], limits, "age")
+        return age, na
+
     def _splines_at(self, sex: int, age_int: int, parameter: int) -> tuple:
         """(Sspline, Mspline, Lspline) of the whole-year row; NA if there is none."""
         table = self._spline_table(sex, parameter)
@@ -724,8 +993,8 @@ class IntegerAgeLMSReference(LMSReference):
 
     def lms(self, sex: int, age: float, height: float, parameter: int, value: float = None) -> tuple:
         """Return the (L, M, S) triplet for the given inputs."""
-        age = self.validate_range(age, self._AGE_RANGE, "age")
-        if age is NA:
+        age, na = self._validated_age(sex, age, parameter)
+        if na:
             return NA, NA, NA
 
         age_int = int(age)  # floor, consistent with rspiro
@@ -734,11 +1003,11 @@ class IntegerAgeLMSReference(LMSReference):
         sspline, mspline, lspline = self._splines_at(sex, age_int, parameter)
         if pandas.isna(mspline) or pandas.isna(sspline):
             return NA, NA, NA
-        return self._equation(c, age, height, sspline, mspline, lspline)
+        return self._equation(c, age, _nan_if_missing(height), sspline, mspline, lspline)
 
     def _sex_lms_arrays(self, sex: int, age, height, ethnicity, parameter) -> tuple:
         c = self._coefficients["%s_%ss" % (self.Parameters(parameter).name, self.Sex(sex).name.lower())]
-        age, na = self._validate_range_array(age, self._AGE_RANGE, "age")
+        age, na = self._validated_age(sex, age, parameter)
         age = numpy.where(na, self._AGE_RANGE[0], age)
         table = self._spline_table(sex, parameter)
         if table is None:
@@ -841,6 +1110,8 @@ class RegressionReference(Reference):
     pyspiro.data) and _coeffs_index; the table is loaded into
     self._coefficients and _row() returns one of its rows.
     """
+
+    _MODEL = "regression"
 
     _coeffs_csv = None
     _coeffs_index = ('parameter', 'sex')
@@ -946,25 +1217,33 @@ class RegressionReference(Reference):
 
     # ── Scalar metrics ──────────────────────────────────────────────────────
 
+    def _regression_row(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
+        """_regression() for one row; missing inputs are passed as NaN (age, height) and None (weight)."""
+        return self._regression(sex, _nan_if_missing(age), _nan_if_missing(height), ethnicity,
+                                None if _is_missing(weight) else weight, parameter)
+
     def _scalar_regression(self, sex, age, height, ethnicity, weight, parameter):
-        """_regression() for one row with Python-typed results, or None if the row is NA."""
-        r = self._regression(sex, age, height, ethnicity, weight, parameter)
+        """_regression_row() with Python-typed results, or None if the row is NA."""
+        r = self._regression_row(sex, age, height, ethnicity, weight, parameter)
         if r.na:
             return None
+        r.parameter = parameter         # for the unit check of _percent() and _zscore()
         for field in ("pred", "lln", "uln", "center", "scale"):
             value = getattr(r, field)
             if value is not None and value is not NA:
                 setattr(r, field, self._SCALAR_TYPE(value))
         return r
 
-    @staticmethod
-    def _percent(r, value):
-        return NA if r is None or r.pred is None else round(value / r.pred * 100, 2)
+    def _percent(self, r, value):
+        if r is None or r.pred is None:
+            return NA
+        self._check_ratio_unit(r.parameter, value)
+        return round(value / r.pred * 100, 2)
 
-    @staticmethod
-    def _zscore(r, value):
+    def _zscore(self, r, value):
         if r is None or r.center is None or r.scale == 0:
             return NA
+        self._check_ratio_unit(r.parameter, value)
         if r.log_z:
             return (math.log(value) - r.center) / r.scale
         return (value - r.center) / r.scale
@@ -977,6 +1256,27 @@ class RegressionReference(Reference):
     def _uln(r):
         return NA if r is None or r.uln is None else r.uln
 
+    def predicted(self, sex, age, height, ethnicity=None, parameter=None, value=None, weight=None):
+        """Return the predicted value for the given inputs (value is not used)."""
+        r = self._scalar_regression(sex, age, height, ethnicity, weight, parameter)
+        return NA if r is None or r.pred is None else r.pred
+
+    def _value_at_z(self, z, sex, age, height, ethnicity, weight, parameter):
+        """
+        From the residual distribution where one is published. Otherwise only
+        the published values: predicted (z = 0), LLN and ULN (z = -/+1.645).
+        """
+        r = self._scalar_regression(sex, age, height, ethnicity, weight, parameter)
+        if r is None:
+            return NA
+        if r.center is not None:
+            value = r.center + z * r.scale
+            return math.exp(value) if r.log_z else value
+        for published, value in ((0.0, r.pred), (-1.645, r.lln), (1.645, r.uln)):
+            if abs(z - published) < 0.001 and value is not None:
+                return value
+        return NA
+
     # ── Vectorised compute() ────────────────────────────────────────────────
 
     def _owner(self, name):
@@ -986,7 +1286,7 @@ class RegressionReference(Reference):
         owner = self._owner('_regression')
         if owner is None or not vars(owner).get('_ARRAY_REGRESSION', False):
             return False
-        return all(issubclass(owner, self._owner(m)) for m in metrics)
+        return all(issubclass(owner, self._owner(m)) for m in metrics if m != 'lms')
 
     def _regression_arrays(self, columns, parameter, ethnicity, weight) -> _RegressionArrays:
         sex = columns.sex_array
@@ -994,20 +1294,25 @@ class RegressionReference(Reference):
         merged = _RegressionArrays(n)
         eth = ethnicity if ethnicity is not None else numpy.zeros(n, dtype=numpy.int64)
         groups = pandas.DataFrame({"sex": sex, "eth": eth}).groupby(["sex", "eth"], sort=True).indices
+        no_weight = numpy.ones(n, dtype=bool) if weight is None else numpy.isnan(weight)
         for (sex_value, eth_value), positions in groups.items():
-            rows = numpy.zeros(n, dtype=bool)
-            rows[positions] = True
-            with numpy.errstate(all="ignore"):
-                r = self._regression(int(sex_value), columns.age_array[rows], columns.height_array[rows],
-                                     int(eth_value) if ethnicity is not None else None,
-                                     None if weight is None else weight[rows], parameter)
-            merged.put(rows, r)
+            group = numpy.zeros(n, dtype=bool)
+            group[positions] = True
+            # Rows without a weight are evaluated with weight=None, as the scalar methods do
+            for rows, has_weight in ((group & ~no_weight, True), (group & no_weight, False)):
+                if not rows.any():
+                    continue
+                with numpy.errstate(all="ignore"):
+                    r = self._regression(int(sex_value), columns.age_array[rows], columns.height_array[rows],
+                                         int(eth_value) if ethnicity is not None else None,
+                                         weight[rows] if has_weight else None, parameter)
+                merged.put(rows, r)
         return merged
 
     def _metric_from_arrays(self, metric, merged: _RegressionArrays, value, index):
         """
         The metric column from the merged results, with the expressions of
-        _percent(), _zscore(), _lln() and _uln(); None hands the metric back
+        _percent(), _zscore(), _lln(), _uln() and predicted(); None hands the metric back
         to the row-wise path (inputs on which the scalar method raises).
         """
         r = merged.result()
@@ -1033,9 +1338,10 @@ class RegressionReference(Reference):
                     return None                                   # math.log() raises
                 x = numpy.where(log_rows, numpy.log(numpy.where(log_rows, value, 1.0)), value)
                 values = (x - r.center) / r.scale
-            elif metric in ('lln', 'uln'):
-                na = merged.na_for(metric)
-                values = getattr(r, metric)
+            elif metric in ('lln', 'uln', 'predicted'):
+                field = 'pred' if metric == 'predicted' else metric
+                na = merged.na_for(field)
+                values = getattr(r, field)
                 if values is None:
                     values = numpy.full(merged.n, numpy.nan)
             else:
@@ -1043,7 +1349,7 @@ class RegressionReference(Reference):
         return _metric_column(values, na, index, self._SCALAR_TYPE)
 
     # Metrics evaluated on arrays; any other requested metric uses the row-wise path
-    _VECTORISED_METRICS = ('percent', 'zscore', 'lln', 'uln')
+    _VECTORISED_METRICS = ('percent', 'zscore', 'lln', 'uln', 'predicted')
 
     def compute(self, df: pandas.DataFrame, parameter: int,
                 sex_col: str = 'sex', age_col: str = 'age', height_col: str = 'height',
@@ -1059,6 +1365,7 @@ class RegressionReference(Reference):
         columns = _ComputeColumns(df, sex_col, age_col, height_col, value_col, ethnicity_col, weight_col)
         result = {}
         cache = {}
+        unit_checked = False
         for metric in metrics:
             column = None
             if metric in self._VECTORISED_METRICS:
@@ -1070,15 +1377,19 @@ class RegressionReference(Reference):
                 if key not in cache:
                     ethnicity = (columns.ethnicity_array() if ethnicity_col is not None
                                  else numpy.zeros(len(df), dtype=numpy.int64)) if uses_eth else None
-                    weight = columns.weight_array if uses_weight else None
+                    weight = columns.weight_array_or(None) if uses_weight else None
                     cache[key] = self._regression_arrays(columns, parameter, ethnicity, weight)
                 value = columns.value_array_or(0.0) if 'value' in params[metric] else numpy.zeros(len(df))
                 self._check_metric(metric, parameter, cache[key])
+                if metric in ('percent', 'zscore') and not unit_checked:
+                    self._check_ratio_unit(parameter, value[~cache[key].na])
+                    unit_checked = True
                 column = self._metric_from_arrays(metric, cache[key], value, df.index)
             if column is None:
-                column = super().compute(df, parameter, sex_col, age_col, height_col, value_col,
-                                         ethnicity_col, weight_col, (metric,))[metric]
-            result[metric] = column
+                result.update(super().compute(df, parameter, sex_col, age_col, height_col, value_col,
+                                              ethnicity_col, weight_col, (metric,)))
+            else:
+                result[metric] = column
         return pandas.DataFrame(result, index=df.index)
 
     def _check_metric(self, metric, parameter, merged: _RegressionArrays):
@@ -1089,8 +1400,9 @@ class PredictedValueReference(RegressionReference):
     """
     Regression equations that publish the predicted value only: percent() is
     defined; zscore(), lln() and uln() return NA and lms() (NA, NA, NA).
-
     """
+
+    _MODEL = "predicted value only"
 
     def percent(self, sex, age, height, ethnicity=None, parameter=None, value=None):
         """Return the measured value as % of the predicted value."""
@@ -1124,9 +1436,13 @@ class CentileLookupReference(RegressionReference):
 
     Subclasses set _lookup_csv (';'-separated, indexed by age and height,
     columns <parameter>_<females|males>_pv and ..._<_limit_suffix>),
-    _AGE_RANGE, _HEIGHT_RANGE and _grid(); _EMPTY_CELLS_NA makes cells
-    without a value NA instead of NaN.
+    _AGE_RANGE, _HEIGHT_RANGE and _grid(). A table may cover fewer heights
+    for one sex; those beyond them are out of range like those beyond
+    _HEIGHT_RANGE. _EMPTY_CELLS_NA makes any other cell without a value NA
+    instead of NaN.
     """
+
+    _MODEL = "centile lookup"
 
     _lookup_csv: str
     _limit_suffix: str
@@ -1150,14 +1466,29 @@ class CentileLookupReference(RegressionReference):
         return df
 
     def _grid(self, value):
-        """Round a scalar or an array to the grid of the look-up table."""
+        """Round a scalar or an array to the grid of the look-up table; NaN stays NaN."""
         raise NotImplementedError
+
+    def _columns_of(self, sex: int, parameter) -> tuple:
+        """Names of the (predicted, limit) columns of the look-up table."""
+        prefix = '%s_%s' % (self.Parameters(parameter).name,
+                            'females' if sex == self.Sex.FEMALE.value else 'males')
+        return '%s_pv' % prefix, '%s_%s' % (prefix, self._limit_suffix)
+
+    def _height_limits(self, sex: int, parameter) -> tuple:
+        """The heights for which the look-up table has values for this sex and parameter."""
+        columns = self._columns_of(sex, parameter)
+        cache = self.__dict__.setdefault('_height_limits_cache', {})
+        if columns not in cache:
+            filled = self._lookup[list(columns)].notna().all(axis=1).to_numpy()
+            heights = self._lookup.index.get_level_values('height').to_numpy()[filled]
+            cache[columns] = self._HEIGHT_RANGE if len(heights) == 0 else (
+                max(self._HEIGHT_RANGE[0], heights.min().item()), min(self._HEIGHT_RANGE[1], heights.max().item()))
+        return cache[columns]
 
     def _cells(self, sex, age, height, parameter) -> tuple:
         """(predicted, limit) of the grid cells at the (already rounded) ages and heights."""
-        param_name = self.Parameters(parameter).name
-        sex_label  = 'females' if sex == self.Sex.FEMALE.value else 'males'
-        columns = ('%s_%s_pv' % (param_name, sex_label), '%s_%s_%s' % (param_name, sex_label, self._limit_suffix))
+        columns = self._columns_of(sex, parameter)
         if not isinstance(age, numpy.ndarray):
             row = self._lookup.loc[(age, height)]
             return tuple(float(row[c]) for c in columns)
@@ -1168,7 +1499,7 @@ class CentileLookupReference(RegressionReference):
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
         age, na = self._validated(self._grid(age), self._AGE_RANGE, 'age')
-        height, na = self._validated(self._grid(height), self._HEIGHT_RANGE, 'height', na)
+        height, na = self._validated(self._grid(height), self._height_limits(sex, parameter), 'height', na)
         if self._all_na(na):
             return RegressionResult.missing()
         if isinstance(age, numpy.ndarray):
@@ -1187,23 +1518,33 @@ class CentileLookupReference(RegressionReference):
         r = self._scalar_regression(sex, age, height, None, None, parameter)
         return (NA, NA) if r is None else (r.pred, r.lln)
 
-    def lms(self, sex: int, age: float, height: float, parameter: int, value: float = None) -> tuple:
+    def lms(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+            ethnicity: int = None) -> tuple:
         """Not applicable — direct centile look-up, not LMS; returns (NA, NA, NA)."""
         return NA, NA, NA
 
-    def percent(self, sex: int, age: float, height: float, parameter: int, value: float) -> float:
+    def predicted(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+                  ethnicity: int = None) -> float:
+        """Return the predicted median."""
+        return super().predicted(sex, age, height, parameter=parameter)
+
+    def percent(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+                ethnicity: int = None) -> float:
         """Return measured value as % of the predicted median."""
         return self._percent(self._scalar_regression(sex, age, height, None, None, parameter), value)
 
-    def zscore(self, sex: int, age: float, height: float, parameter: int, value: float) -> float:
+    def zscore(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+               ethnicity: int = None) -> float:
         """Return z-score: (value - predicted) / ((predicted - LLN) / 1.645), normal approximation."""
         return self._zscore(self._scalar_regression(sex, age, height, None, None, parameter), value)
 
-    def lln(self, sex: int, age: float, height: float, parameter: int) -> float:
+    def lln(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+            ethnicity: int = None) -> float:
         """Return lower limit of normal (5th centile)."""
         return self._lln(self._scalar_regression(sex, age, height, None, None, parameter))
 
-    def uln(self, sex: int, age: float, height: float, parameter: int) -> float:
+    def uln(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+            ethnicity: int = None) -> float:
         """Return upper limit of normal (95th centile), approximated as 2 x predicted - LLN."""
         return self._uln(self._scalar_regression(sex, age, height, None, None, parameter))
 
@@ -1216,14 +1557,37 @@ class CentileLookupReference(RegressionReference):
 
 
 class Classifier(ABC):
-    """Abstract base class for spirometry severity classifiers (e.g. GOLD, STAR)."""
+    """
+    Abstract base class for spirometry severity classifiers (e.g. GOLD, STAR).
+
+    Class attributes, readable without an instance:
+        levels       : tuple of the ordered stages that classify() can return
+        experimental : True if the classification is not a validated system
+    """
+
+    levels = ()
+    experimental = False
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if '_order' in vars(cls):
+            cls.levels = tuple(cls._order)
 
     def get_order(self):
         """Return the ordered list of severity stages."""
-        return self._order
+        return list(self._order)
 
     def set_order(self, order: list):
-        _order = order
+        """
+        Set the order that get_order() returns for this instance, e.g. to sort
+        or plot from severe to mild. The stages themselves are fixed: order
+        must contain each of the class's levels exactly once.
+        """
+        order = list(order)
+        if len(order) != len(self.levels) or set(order) != set(self.levels):
+            raise ValueError("%s: order must contain each of %s exactly once, got %s"
+                             % (type(self).__name__, list(self.levels), order))
+        self._order = order
 
     @abstractmethod
     def classify(self, **kwargs):

@@ -157,7 +157,7 @@ class HANKINSON_1999(RegressionReference):
 
     # ── Abstract method implementations ────────────────────────────────────────
 
-    def lms(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float) -> tuple:
+    def lms(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float = None) -> tuple:
         """
         Return (l=1, m=predicted, s=SEE/m) for base-class formula compatibility.
         With l=1: z = (value-m)/SEE, LLN = m - 1.645*SEE, ULN = m + 1.645*SEE.
@@ -167,23 +167,23 @@ class HANKINSON_1999(RegressionReference):
             return pd.NA, pd.NA, pd.NA
         return 1.0, r.pred, r.scale / r.pred
 
-    def percent(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def percent(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Return % of predicted."""
         return self._percent(self._scalar_regression(sex, age, height, ethnicity, None, parameter), value)
 
-    def zscore(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def zscore(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Return z-score: (observed - predicted) / SEE."""
         return self._zscore(self._scalar_regression(sex, age, height, ethnicity, None, parameter), value)
 
-    def lln(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def lln(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Return LLN (5th percentile) directly from the paper's LLN equation."""
         return self._lln(self._scalar_regression(sex, age, height, ethnicity, None, parameter))
 
-    def uln(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def uln(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Return ULN (95th percentile): 2*Predicted - LLN (symmetric around predicted)."""
         return self._uln(self._scalar_regression(sex, age, height, ethnicity, None, parameter))
 
-    def all(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def all(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Return (percent, z-score, lln, uln) in a single call."""
         r = self._scalar_regression(sex, age, height, ethnicity, None, parameter)
         if r is None:

@@ -6,7 +6,6 @@ reference equations for the same patient or population.
 """
 
 import pandas as pd
-import inspect
 
 
 def compare_equations(patient_record, parameter, equations=None):
@@ -168,8 +167,8 @@ def _build_kwargs(patient_record, equation, eq_param):
         "parameter": eq_param,
     }
 
-    # Only add ethnicity if the equation's lms method includes it
-    if "ethnicity" in inspect.signature(equation.lms).parameters:
+    # Only equations that stratify by ethnicity need it
+    if equation.Ethnicity is not None:
         if "ethnicity" not in patient_record:
             return None
         kwargs["ethnicity"] = int(patient_record["ethnicity"])

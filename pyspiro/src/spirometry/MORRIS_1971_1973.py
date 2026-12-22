@@ -31,14 +31,16 @@ class MORRIS_1971_1973(PredictedValueReference):
     _coeffs_csv = 'morris_1971_1973_coefficients.csv'
     _coeffs_index = ('parameter', 'sex')
 
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        return self._FEV1FVC_AGE_RANGE if self.Parameters(parameter) == self.Parameters.FEV1FVC else self._AGE_RANGE
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
         param_name = self.Parameters(parameter).name
         sex_name = self.Sex(sex).name.lower()
 
-        age_range = self._FEV1FVC_AGE_RANGE if param_name == 'FEV1FVC' else self._AGE_RANGE
-        age, na = self._validated(age, age_range, 'age')
+        age, na = self._validated(age, self._age_limits(sex, parameter), 'age')
         h_range = self._HEIGHT_MALE_RANGE if sex == self.Sex.MALE.value else self._HEIGHT_FEMALE_RANGE
         height, na = self._validated(height, h_range, 'height', na)
         if self._all_na(na):

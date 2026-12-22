@@ -32,6 +32,7 @@ class WANG_1993(PredictedValueReference):
         AFRICAN_AMERICAN = 2
 
     _AGE_MALE_RANGE = (6, 18)
+    _AGE_MALE_FEF25_75_RANGE = (8, 18)     # no coefficients at 6 and 7 y
     _AGE_FEMALE_RANGE = (7, 18)
 
     # Height ranges vary by ethnicity: African-American minimum is 120 cm (PDF p.37)
@@ -53,6 +54,13 @@ class WANG_1993(PredictedValueReference):
     _coeffs_csv = 'wang_1993_coefficients.csv'
     _coeffs_index = ('sex', 'ethnicity', 'age')
 
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        if sex != self.Sex.MALE.value:
+            return self._AGE_FEMALE_RANGE
+        if self.Parameters(parameter) == self.Parameters.FEF25_75:
+            return self._AGE_MALE_FEF25_75_RANGE
+        return self._AGE_MALE_RANGE
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
@@ -60,8 +68,7 @@ class WANG_1993(PredictedValueReference):
         sex_name = self.Sex(sex).name.lower()
         eth_name = self.Ethnicity(ethnicity).name.lower()
 
-        age_range = self._AGE_MALE_RANGE if sex == self.Sex.MALE.value else self._AGE_FEMALE_RANGE
-        age, na = self._validated(age, age_range, 'age')
+        age, na = self._validated(age, self._age_limits(sex, parameter), 'age')
         if self._all_na(na):
             return RegressionResult.missing()
 

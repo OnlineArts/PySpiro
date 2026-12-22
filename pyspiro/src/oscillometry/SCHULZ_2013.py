@@ -18,8 +18,15 @@ class SCHULZ_2013(RegressionReference):
     Parameters: respiratory resistance R10, R15, R25, R35;
                 reactance X10, X20, X25, X35.
 
+    Which equations contain the weight depends on sex, parameter and percentile
+    (weight matters more often in women). Results that need a weight are pd.NA
+    without one; the others do not depend on it.
+
+    The equations were derived from lung-healthy subjects aged 45-89 years; the
+    authors recommend them for ages 45-85. The age is not checked.
+
     Note: percent() and zscore() are not applicable to this equation set and
-    return None. Use percentiles(), lln(), or uln() instead.
+    return None. Use percentiles(), lln(), predicted() or uln() instead.
 
     Citation:
         Schulz H, Flexeder C, Behr J, et al.; KORA Study Group. Reference
@@ -38,6 +45,11 @@ class SCHULZ_2013(RegressionReference):
         X25 = 7
         X35 = 8
 
+    _age_range = (45, 89)
+    # Every parameter but X35 has a weight coefficient for at least one sex and percentile
+    _WEIGHT_PARAMETERS = ('R10', 'R15', 'R25', 'R35', 'X10', 'X20', 'X25')
+    _UNITS = {name: "kPa*s/L" for name in ('R10', 'R15', 'R25', 'R35', 'X10', 'X20', 'X25', 'X35')}
+
     def __init__(self):
         self.__lookup = self.__load_lookup_table()
 
@@ -53,54 +65,60 @@ class SCHULZ_2013(RegressionReference):
     _SCALAR_TYPE = numpy.float64
     _ARRAY_REGRESSION = True
     # percent() and zscore() are not defined (they return None); compute() calls them per row
-    _VECTORISED_METRICS = ('lln', 'uln')
+    _VECTORISED_METRICS = ('lln', 'uln', 'predicted')
 
     def _percentile(self, sex: int, pct: float, parameter: int, age, height, weight):
+        """The percentile, or None if its equation needs a weight and none is given."""
         intercept, age_coeff, height_coeff, weight_coeff = self.__get_regression_coeffs(sex, pct=pct, parameter=parameter)
-        weight_coeff = 0 if pandas.isna(weight_coeff) else weight_coeff
-        return intercept + (age_coeff * age) + (height_coeff * height) + (weight_coeff * weight)
+        value = intercept + (age_coeff * age) + (height_coeff * height)
+        if pandas.isna(weight_coeff):
+            return value
+        return None if weight is None else value + (weight_coeff * weight)
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
-        if age is pandas.NA or sex is pandas.NA or height is pandas.NA or weight is pandas.NA:
+        na = numpy.isnan(age) | numpy.isnan(height)
+        if sex is pandas.NA or self._all_na(na):
             return RegressionResult.missing()
-        p5 = self._percentile(sex, 0.05, parameter, age, height, weight)
-        p50 = self._percentile(sex, 0.50, parameter, age, height, weight)
-        p95 = self._percentile(sex, 0.95, parameter, age, height, weight)
-        return RegressionResult(p50, lln=p5, uln=p95)
+        p5, p50, p95 = (self._percentile(sex, pct, parameter, age, height, weight) for pct in (0.05, 0.50, 0.95))
+        return RegressionResult(p50, lln=p5, uln=p95, na=na)
 
-    def percentiles(self, sex: int, age: float, height: float, weight: float, parameter: int) -> tuple:
-        """Return the (5th, 50th, 95th) percentile values."""
-        r = self._regression(sex, age, height, None, weight, parameter)
+    def percentiles(self, sex: int, age: float, height: float, weight: float = None, parameter: int = None) -> tuple:
+        """Return the (5th, 50th, 95th) percentile values; those that need a missing weight are pd.NA."""
+        r = self._regression_row(sex, age, height, None, weight, parameter)
         if r.na:
             return pandas.NA, pandas.NA, pandas.NA
-        return r.lln, r.pred, r.uln
+        return tuple(pandas.NA if p is None else p for p in (r.lln, r.pred, r.uln))
 
-    def lms(self, sex: int, age: float, height: float, parameter: int, value: float) -> tuple:
-        """Not applicable — SCHULZ_2013 uses direct percentile regression, not LMS."""
-        pass
+    def lms(self, sex: int, age: float, height: float, parameter: int = None, value: float = None) -> tuple:
+        """Not applicable — SCHULZ_2013 uses direct percentile regression, not LMS; returns (NA, NA, NA)."""
+        return pandas.NA, pandas.NA, pandas.NA
 
-    def percent(self, sex: int, age: float, height: float, parameter: int, value: float):
+    def percent(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+                ethnicity: int = None, weight: float = None):
         """Not applicable — use percentiles() instead."""
         pass
 
-    def zscore(self, sex: int, age: float, height: float, parameter: int, value: float):
+    def zscore(self, sex: int, age: float, height: float, parameter: int = None, value: float = None, *,
+               ethnicity: int = None, weight: float = None):
         """Not applicable — use percentiles() instead."""
         pass
 
-    def lln(self, sex: int, age: float, height: float, weight: float, parameter: int, value: float):
+    def predicted(self, sex: int, age: float, height: float, weight: float = None, parameter: int = None,
+                  value: float = None, *, ethnicity: int = None):
+        """Return the median (50th percentile)."""
+        return self.percentiles(sex, age, height, weight, parameter)[1]
+
+    def lln(self, sex: int, age: float, height: float, weight: float = None, parameter: int = None,
+            value: float = None, *, ethnicity: int = None):
         """Return lower limit of normal (5th percentile)."""
-        p5, p50, p95 = self.percentiles(sex, age, height, weight, parameter)
-        return pandas.NA if (p5 is pandas.NA or p50 is pandas.NA or p95 is pandas.NA) else p5
+        return self.percentiles(sex, age, height, weight, parameter)[0]
 
-    def uln(self, sex: int, age: float, height: float, weight: float, parameter: int, value: float):
+    def uln(self, sex: int, age: float, height: float, weight: float = None, parameter: int = None,
+            value: float = None, *, ethnicity: int = None):
         """Return upper limit of normal (95th percentile)."""
-        p5, p50, p95 = self.percentiles(sex, age, height, weight, parameter)
-        return pandas.NA if (p5 is pandas.NA or p50 is pandas.NA or p95 is pandas.NA) else p95
+        return self.percentiles(sex, age, height, weight, parameter)[2]
 
-    def all(self, sex: int, age: float, height: float, weight: float, parameter: int, value: float):
+    def all(self, sex: int, age: float, height: float, weight: float = None, parameter: int = None,
+            value: float = None):
         """Return (lln, median, uln) — i.e. (5th, 50th, 95th percentile) — in a single call."""
-        p5, p50, p95 = self.percentiles(sex, age, height, weight, parameter)
-        if (p5 is pandas.NA or p50 is pandas.NA or p95 is pandas.NA):
-            return pandas.NA, pandas.NA, pandas.NA
-        else:
-            return p5, p50, p95
+        return self.percentiles(sex, age, height, weight, parameter)

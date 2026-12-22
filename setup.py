@@ -1,9 +1,10 @@
 from setuptools import setup, find_packages
 from pathlib import Path
+import re
 
-VERSION = "1.0.0"
 DESCRIPTION = "pyspiro"
 this_directory = Path(__file__).parent
+VERSION = re.search(r'__version__ = "(.+?)"', (this_directory / "pyspiro" / "_version.py").read_text()).group(1)
 LONG_DESCRIPTION = (this_directory / "README.md").read_text()
 
 setup(

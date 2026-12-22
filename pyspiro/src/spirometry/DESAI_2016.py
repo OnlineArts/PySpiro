@@ -78,12 +78,17 @@ class DESAI_2016(RegressionReference):
 
         return None
 
+    _WEIGHT_PARAMETERS = ('PEFR', 'FEF75')
+
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        return self._AGE_RANGE_MALE if sex == self.Sex.MALE.value else self._AGE_RANGE_FEMALE
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
         param = self.Parameters(parameter)
         m = sex == self.Sex.MALE.value
-        age, na = self._validated(age, self._AGE_RANGE_MALE if m else self._AGE_RANGE_FEMALE, 'age')
+        age, na = self._validated(age, self._age_limits(sex, parameter), 'age')
         if self._all_na(na):
             return RegressionResult.missing()
 

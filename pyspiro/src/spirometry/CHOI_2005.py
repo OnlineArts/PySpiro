@@ -29,6 +29,8 @@ class CHOI_2005(RegressionReference):
     _AGE_RANGE = (18, 80)
     _age_range = _AGE_RANGE
 
+    _WEIGHT_PARAMETERS = ('FVC', 'FEV6')
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:

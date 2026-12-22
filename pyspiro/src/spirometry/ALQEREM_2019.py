@@ -95,7 +95,9 @@ class ALQEREM_2019(RegressionReference):
         }
         return coeffs, splines
 
-    def _age_range(self, sex: int) -> tuple:
+    _age_range = (18, 83)
+
+    def _age_limits(self, sex: int, parameter) -> tuple:
         return self._AGE_RANGE_MALE if sex == self.Sex.MALE.value else self._AGE_RANGE_FEMALE
 
     @staticmethod
@@ -109,7 +111,7 @@ class ALQEREM_2019(RegressionReference):
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
         """mu as the predicted value, with sigma, nu (BCCG only) and the distribution."""
-        age, na = self._validated(age, self._age_range(sex), 'age')
+        age, na = self._validated(age, self._age_limits(sex, parameter), 'age')
         height, na = self._validated(height, self._HEIGHT_RANGE, 'height', na)
         if self._all_na(na):
             return RegressionResult.missing()
@@ -142,12 +144,12 @@ class ALQEREM_2019(RegressionReference):
 
     def _params(self, sex: int, age: float, height: float, parameter: int):
         """Return (dist, mu, sigma, nu) or (None, pandas.NA, pandas.NA, pandas.NA)."""
-        r = self._regression(sex, age, height, None, None, parameter)
+        r = self._regression_row(sex, age, height, None, None, parameter)
         if r.na:
             return None, pandas.NA, pandas.NA, pandas.NA
         return ('NO' if r.normal else 'BCCG'), r.pred, r.sigma, r.nu
 
-    def lms(self, sex, age, height, parameter=None, value=None):
+    def lms(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return (L, M, S) = (nu, mu, sigma) for BCCG parameters.
 
         Returns (pandas.NA, pandas.NA, pandas.NA) for Normal (NO) parameters,
@@ -158,16 +160,20 @@ class ALQEREM_2019(RegressionReference):
             return pandas.NA, pandas.NA, pandas.NA
         return nu, mu, sigma
 
-    def percent(self, sex, age, height, parameter=None, value=None):
+    def percent(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return measured value as % of the predicted mean/median."""
         _, mu, _, _ = self._params(sex, age, height, parameter)
-        return pandas.NA if mu is pandas.NA else round(value / mu * 100, 2)
+        if mu is pandas.NA:
+            return pandas.NA
+        self._check_ratio_unit(parameter, value)
+        return round(value / mu * 100, 2)
 
-    def zscore(self, sex, age, height, parameter=None, value=None):
+    def zscore(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return z-score of the measured value under the fitted distribution."""
         dist, mu, sigma, nu = self._params(sex, age, height, parameter)
         if mu is pandas.NA:
             return pandas.NA
+        self._check_ratio_unit(parameter, value)
         if dist == 'NO':
             return (value - mu) / sigma
         if abs(nu) < 1e-8:
@@ -185,15 +191,18 @@ class ALQEREM_2019(RegressionReference):
         base = 1 + nu * sigma * z
         return pandas.NA if base <= 0 else mu * base ** (1 / nu)
 
-    def lln(self, sex, age, height, parameter=None):
+    def _value_at_z(self, z, sex, age, height, ethnicity, weight, parameter):
+        return self._centile(sex, age, height, parameter, z)
+
+    def lln(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return lower limit of normal (5th percentile, z = -1.645)."""
         return self._centile(sex, age, height, parameter, -1.645)
 
-    def uln(self, sex, age, height, parameter=None):
+    def uln(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return upper limit of normal (95th percentile, z = +1.645)."""
         return self._centile(sex, age, height, parameter, 1.645)
 
-    def predicted(self, sex, age, height, parameter=None):
+    def predicted(self, sex, age, height, parameter=None, value=None, *, ethnicity=None):
         """Return the predicted mean/median for the given inputs."""
         _, mu, _, _ = self._params(sex, age, height, parameter)
         return mu

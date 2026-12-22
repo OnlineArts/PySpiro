@@ -58,6 +58,9 @@ class PRATA_2018(RegressionReference):
     _age_range = (20, 83)
     _coeffs_csv = 'prata_2018_coefficients.csv'
 
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        return self._AGE_RANGE_MALE if sex == self.Sex.MALE.value else self._AGE_RANGE_FEMALE
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
@@ -66,7 +69,7 @@ class PRATA_2018(RegressionReference):
         sex_name = self.Sex(sex).name.lower()
 
         age, na = self._validated(
-            age, self._AGE_RANGE_MALE if male else self._AGE_RANGE_FEMALE, 'age')
+            age, self._age_limits(sex, parameter), 'age')
         height, na = self._validated(
             height, self._HEIGHT_RANGE_MALE if male else self._HEIGHT_RANGE_FEMALE, 'height', na)
         if self._all_na(na):

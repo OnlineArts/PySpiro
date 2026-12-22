@@ -37,6 +37,8 @@ class ZAPLETAL_1987(PredictedValueReference):
     _coeffs_csv = 'zapletal_1987_coefficients.csv'
     _coeffs_index = ('parameter', 'sex')
 
+    _UNITS = {"MVV": "L/min"}
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:

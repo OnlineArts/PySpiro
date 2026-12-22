@@ -36,4 +36,5 @@ class KUBOTA_2014(IntegerAgeLMSReference):
         VC = 3
         FEV1FVC = 4
 
-    _AGE_RANGE = (17, 95)
+    _AGE_RANGE = (17, 95)      # the tables end at 93 y for females and at 90 y for VC in males
+    _RATIO_UNIT = "fraction"

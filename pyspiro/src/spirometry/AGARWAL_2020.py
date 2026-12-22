@@ -48,14 +48,13 @@ class AGARWAL_2020(CentileLookupReference):
 
     _lookup_csv = 'agarwal_2020_lookup.csv'
     _limit_suffix = 'p5'
+    _RATIO_UNIT = "fraction"
 
     def _grid(self, value):
         # Integer grid: round half to even, as round() does
         if not isinstance(value, numpy.ndarray):
-            return round(float(value))
-        if numpy.isnan(value).any():
-            raise ValueError("cannot convert float NaN to integer")    # as round(float(age))
-        return numpy.rint(value).astype(numpy.int64)
+            return value if numpy.isnan(value) else round(float(value))
+        return numpy.rint(value)
 
     def _get_pv_p5(self, sex: int, age: float, height: float, parameter: int):
         """Return (pv, p5) for rounded (age, height), or (pandas.NA, pandas.NA) if out of range."""

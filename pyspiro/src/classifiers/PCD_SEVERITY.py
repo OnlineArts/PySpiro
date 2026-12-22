@@ -68,12 +68,17 @@ class PCD_SEVERITY(Classifier):
     # nNO diagnostic cut-off (ppb, Wodehouse 2003)
     NNO_PCD_CUTOFF = 200
 
-    def __init__(self):
-        warnings.warn(
-            "PCD_SEVERITY is experimental: its combination logic and the severe thresholds "
-            "(LCI z > 3.0, FEV1 z < -2.5) are custom and it is not a validated staging system.",
-            UserWarning, stacklevel=2)
-        super().__init__()
+    experimental = True
+    _warned = False
+
+    def _warn_experimental(self):
+        """Warn on the first classification of each instance."""
+        if not self._warned:
+            self._warned = True
+            warnings.warn(
+                "PCD_SEVERITY is experimental: its combination logic and the severe thresholds "
+                "(LCI z > 3.0, FEV1 z < -2.5) are custom and it is not a validated staging system.",
+                UserWarning, stacklevel=3)
 
     def classify(self, **kwargs):
         """
@@ -92,6 +97,7 @@ class PCD_SEVERITY(Classifier):
         -------
         str : 'Mild', 'Moderate', 'Severe', or 'Inconclusive'.
         """
+        self._warn_experimental()
         lci_zscore  = kwargs.get('lci_zscore',  None)
         nno_ppb     = kwargs.get('nno_ppb',     None)
         fev1_zscore = kwargs.get('fev1_zscore', None)

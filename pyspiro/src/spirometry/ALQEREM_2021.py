@@ -1,4 +1,4 @@
-from ..reference import SplineReference
+from ..reference import SplineReference, _is_missing
 from enum import Enum
 import numpy
 import pandas
@@ -72,7 +72,7 @@ class ALQEREM_2021(SplineReference):
 
     _ARRAY_LMS = True
 
-    def lms(self, sex: int, age: float, height: float, parameter: int, value: float) -> tuple:
+    def lms(self, sex: int, age: float, height: float, parameter: int, value: float = None) -> tuple:
         """Return the (L, M, S) triplet — that is (nu, mu, sigma) — for the given inputs."""
         if sex not in (0, 1):
             if not self._silent:
@@ -82,14 +82,14 @@ class ALQEREM_2021(SplineReference):
 
     def _age_and_splines(self, sex: int, age: float, parameter: int) -> tuple:
         # Nearest quarter-year row of the whole table, no interpolation
-        age = self.validate_range(round(age * 4) / 4, self._age_range, "age")
+        if not _is_missing(age):
+            age = round(age * 4) / 4
+        age = self.validate_range(age, self._age_range, "age")
         if age is pandas.NA:
             return pandas.NA, pandas.NA, pandas.NA, pandas.NA
         return (age,) + tuple(self._get_splines(sex, age, parameter))
 
     def _age_and_splines_array(self, sex: int, age, parameter) -> tuple:
-        if numpy.isnan(age).any():
-            raise ValueError("cannot convert float NaN to integer")    # as round(age * 4) in lms()
         # numpy.round rounds half to even, as round() does
         age, na = self._validate_range_array(numpy.round(age * 4) / 4, self._age_range, "age")
         age = numpy.where(na, self._age_range[0], age)

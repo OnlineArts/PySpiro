@@ -81,6 +81,13 @@ class CALOGERO_2013(RegressionReference):
         Fres  = 8
 
     _HEIGHT_RANGE = (92.0, 159.0)
+    # Age of the cohort, for information: the equations depend on height only, so age is not checked
+    _age_range = (2.7, 12.9)
+    _UNITS = {
+        **{name: "hPa*s/L" for name in ("Rrs6", "Rrs8", "Rrs10", "Xrs6", "Xrs8", "Xrs10")},
+        "AX": "hPa/L",
+        "Fres": "Hz",
+    }
 
     # (intercept, sex_coef, height_coef, SEE)  — Table 2, Calogero 2013
     # Sex: 0 = female, 1 = male (consistent with pyspiro convention)
@@ -185,8 +192,8 @@ class CALOGERO_2013(RegressionReference):
         """Not applicable — CALOGERO_2013 uses direct regression, not LMS."""
         return pandas.NA, pandas.NA, pandas.NA
 
-    def percent(self, sex: int, age: float, height: float, parameter,
-                value: float) -> float:
+    def percent(self, sex: int, age: float, height: float, parameter=None,
+                value: float = None, *, ethnicity: int = None) -> float:
         """
         Return measured value as % of predicted.
         Not defined for Xrs parameters (signed values); returns pd.NA.
@@ -198,8 +205,8 @@ class CALOGERO_2013(RegressionReference):
             return pandas.NA
         return round(float(value) / r.pred * 100, 2)
 
-    def zscore(self, sex: int, age: float, height: float, parameter,
-               value: float) -> float:
+    def zscore(self, sex: int, age: float, height: float, parameter=None,
+               value: float = None, *, ethnicity: int = None) -> float:
         """
         Return z-score on the transformed scale: (T(measured) − T(predicted)) / SEE.
 
@@ -212,7 +219,8 @@ class CALOGERO_2013(RegressionReference):
         T_meas = self._forward(float(value), r.transform)
         return round((T_meas - r.center) / r.scale, 4)
 
-    def lln(self, sex: int, age: float, height: float, parameter) -> float:
+    def lln(self, sex: int, age: float, height: float, parameter=None,
+            value: float = None, *, ethnicity: int = None) -> float:
         """
         Return lower limit of normal (5th percentile on the clinical scale).
 
@@ -224,7 +232,8 @@ class CALOGERO_2013(RegressionReference):
         """
         return self._lln(self._scalar_regression(sex, age, height, None, None, parameter))
 
-    def uln(self, sex: int, age: float, height: float, parameter) -> float:
+    def uln(self, sex: int, age: float, height: float, parameter=None,
+            value: float = None, *, ethnicity: int = None) -> float:
         """
         Return upper limit of normal (95th percentile on the clinical scale).
 
@@ -233,12 +242,24 @@ class CALOGERO_2013(RegressionReference):
         """
         return self._uln(self._scalar_regression(sex, age, height, None, None, parameter))
 
-    def predicted(self, sex: int, age: float, height: float, parameter) -> float:
+    def predicted(self, sex: int, age: float, height: float, parameter=None,
+                  value: float = None, *, ethnicity: int = None) -> float:
         """Return the predicted median value (50th percentile)."""
         r = self._scalar_regression(sex, age, height, None, None, parameter)
         return pandas.NA if r is None else r.predicted
 
+    def _value_at_z(self, z, sex, age, height, ethnicity, weight, parameter):
+        """The centile on the clinical scale; as in lln(), low centiles of Xrs are the most negative values."""
+        r = self._scalar_regression(sex, age, height, None, None, parameter)
+        if r is None:
+            return pandas.NA
+        direction = -1 if r.transform in self._XRS_PARAMS else 1
+        return self._back(r.center + direction * z * r.scale, r.transform)
+
     def _metric_from_arrays(self, metric, merged, value, index):
+        if metric == 'predicted':
+            values = merged.result().predicted if 'predicted' in merged.values else numpy.full(merged.n, numpy.nan)
+            return _metric_column(values, merged.na, index)
         if metric != 'zscore':
             return super()._metric_from_arrays(metric, merged, value, index)
         na = merged.na

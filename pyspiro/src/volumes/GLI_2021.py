@@ -41,7 +41,7 @@ class GLI_2021(SplineReference):
 
     _ARRAY_LMS = True
 
-    def lms(self, sex: int, age: float, height: float, parameter: int, value: float) -> tuple:
+    def lms(self, sex: int, age: float, height: float, parameter: int, value: float = None) -> tuple:
         """Return the (L, M, S) triplet for the given inputs."""
         return self._spline_lms(sex, age, height, None, parameter)
 

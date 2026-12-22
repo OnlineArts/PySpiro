@@ -14,14 +14,25 @@ def _classifier():
     """PCD_SEVERITY instance without its experimental-use UserWarning."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        return PCD_SEVERITY()
+        classifier = PCD_SEVERITY()
+        classifier.classify()           # warns once per instance
+        return classifier
 
 
 class TestPCDSeverityWarning(unittest.TestCase):
 
-    def test_instantiation_warns_experimental(self):
-        with self.assertWarns(UserWarning):
-            PCD_SEVERITY()
+    def test_first_classification_warns_experimental(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            classifier = PCD_SEVERITY()
+            self.assertEqual(len(caught), 0)
+            classifier.classify(lci_zscore=0.5)
+            classifier.classify(lci_zscore=0.5)
+        self.assertEqual([w.category for w in caught], [UserWarning])
+        self.assertEqual(caught[0].filename, __file__)
+
+    def test_experimental_is_readable_from_the_class(self):
+        self.assertIs(PCD_SEVERITY.experimental, True)
 
 
 class TestPCDSeverityMild(unittest.TestCase):

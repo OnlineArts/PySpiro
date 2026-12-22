@@ -457,10 +457,12 @@ class TestPereira2007Compute(unittest.TestCase):
             'FVC': [4.64, 3.14],
         })
 
-    def test_compute_without_weight_col_raises(self):
-        # percent()/lln() take a weight argument, so compute() demands the column.
-        with self.assertRaises(ValueError):
-            self.p.compute(self.df, PEREIRA_2007.Parameters.FVC, value_col='FVC')
+    def test_compute_without_weight_col_is_weight_none(self):
+        args = dict(value_col='FVC', metrics=('percent', 'lln'))
+        without = self.p.compute(self.df, PEREIRA_2007.Parameters.FVC, **args)
+        with_weight = self.p.compute(self.df, PEREIRA_2007.Parameters.FVC, weight_col='weight', **args)
+        pd.testing.assert_frame_equal(without, with_weight)
+        self.assertTrue(self.p.compute(self.df, PEREIRA_2007.Parameters.FVC_WT, **args).isna().all().all())
 
     def test_compute_percent_matches_scalar_call(self):
         out = self.p.compute(self.df, PEREIRA_2007.Parameters.FVC,

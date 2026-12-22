@@ -14,8 +14,8 @@ class TestAlqerem2019Instantiation(unittest.TestCase):
 
     def test_age_ranges(self):
         a = ALQEREM_2019()
-        self.assertEqual(a._age_range(M), (18, 83))
-        self.assertEqual(a._age_range(F), (18, 78))
+        self.assertEqual(a.age_range(M), (18, 83))
+        self.assertEqual(a.age_range(F), (18, 78))
 
     def test_height_range(self):
         self.assertEqual(ALQEREM_2019()._height_range, (140, 200))

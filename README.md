@@ -125,14 +125,15 @@
 | `CHERNIACK_1972` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
 | `POLGAR_1971` | ✓ | — | — | — | ✓ | ✓ | — | — |
 
-> **LOELOE_2025** uses pre-computed KNN-based lookup tables (age 38–69 y, height 142–189 cm; inputs rounded to the nearest 0.1). `FEV1FVC` is expressed as a **percentage (0–100)**. `lln()` returns the 5th centile; `uln()` is approximated as 2×predicted − LLN. `zscore()` uses the normal approximation ((value − predicted) / ((predicted − LLN) / 1.645)). `lms()` returns `(NA, NA, NA)`. Some tall-female (age, height) combinations have no reference data and return `pd.NA`.<br>
+> **LOELOE_2025** uses pre-computed KNN-based lookup tables (age 38–69 y, height 142–189 cm; inputs rounded to the nearest 0.1). `FEV1FVC` is expressed as a **percentage (0–100)**. `lln()` returns the 5th centile; `uln()` is approximated as 2×predicted − LLN. `zscore()` uses the normal approximation ((value − predicted) / ((predicted − LLN) / 1.645)). `lms()` returns `(NA, NA, NA)`. For females the tables end at a height of 185 cm.<br>
 > **AGARWAL_2020** uses pre-computed lookup tables (integer age 20–80, integer height 137–185 cm); inputs are rounded to the nearest integer. `lln()` returns the 5th centile; `uln()` is approximated as 2×predicted − p5. `zscore()` uses the normal approximation (accurate for males; approximate for females where non-normal GAMLSS families were fitted). `lms()` returns `(NA, NA, NA)`.<br>
 > **JIAN_2017** `FEV1FVC` is expressed as a **percentage (0–100)**, not a unitless ratio. Pass the measured FEV1/FVC in % (e.g. `83.0`) for `percent()`, `zscore()`, `lln()`, and `uln()`; these methods return LLN/ULN in % as well. `MMEF` corresponds to FEF25-75%.<br>
 > **DESAI_2016** `FEV1FVC` is expressed as a **percentage (0–100)**. Weight is required for male PEFR and female FEF75; pass `weight=None` for all other parameters. LLN is computed as predicted − 1.645 × SE.<br>
 > **CHHABRA_2014** `FEV1FVC` is expressed as a **percentage (0–100)**. Weight is required for male FVC, male FEF75, and male FEV1FVC; pass `weight=None` for all other parameters. LLN is computed as predicted − 1.645 × SEE.<br>
 > **ALQEREM_2019** is a GAMLSS reference; parameters use different distribution families (Normal for male FEV1/FEF25 and female FVC; BCCG/LMS otherwise), captured in `alqerem_2019_coefficients.csv`. Age-splines (`alqerem_2019_splines.csv`, sampled every 0.25 y) are applied where fitted. `FEV1FVC` is expressed as a **percentage (0–100)**. `lms()` returns `(nu, mu, sigma)` for BCCG parameters and `(NA, NA, NA)` for the Normal ones. Where the BCCG skewness constant was not tabulated (male FVC, female FEV1), `nu = 1.0` is used, consistent with the other Model 2/6 parameters.<br>
 > **SLIMAN_1981** is the historical Jordanian reference (linear regression). `FEF25_75` is the paper's FMF 25-75%. LLN/ULN and z-scores use the published residual SD (predicted ∓ 1.645 × SD); `lms()` returns `(NA, NA, NA)`. Superseded by `ALQEREM_2019` for most uses but retained for comparison.<br>
-> **KUSTER_2008** names its flow parameters MEF75 (= FEF25%), MEF50 (= FEF50%), and MEF25 (= FEF75%).<br>
+> **KUBOTA_2014** publishes spline tables up to 95 y for males (`VC`: 90 y) and 93 y for females.<br>
+> **KUSTER_2008** publishes the LLN as separate equations: `lln()` of `FVC` evaluates `FVC_LLN`, and so on. It names its flow parameters MEF75 (= FEF25%), MEF50 (= FEF50%), and MEF25 (= FEF75%).<br>
 > **PRATA_2018** `FEV1FVC` is expressed as a **percentage (0–100)**. No weight argument: weight played no role in any equation. LLN is the published 5th percentile of the residuals — subtracted for the linear parameters (FVC, FEV1, FEV1/FVC, PEF) and multiplied for the log-transformed flows. `zscore()`, `uln()`, and `lms()` return `pd.NA` (no SEE was published). As published, the three FEF equations depend on **age alone**, and female PEF carries no height term. The `FEV1FVC` LLN uses the offsets printed in Tables 3/4 (8.70 M, 7.8 F); the paper's Results text rounds these to 9 and 8.<br>
 > **PEREIRA_2007** `FEV1FVC` and `FEV1FEV6` are expressed as **percentages (0–100)**, as are the four flow/FVC ratios (`FEF50_FVC`, `FEF75_FVC`, `FEF25_75_FVC`, `FEF75_85_FVC`). Also provides `FEF75_85`. Weight influenced predicted volumes in males only, so Table 3's two models are exposed separately: `FVC`/`FEV6`/`FEV1` (height + age) and `FVC_WT`/`FEV6_WT`/`FEV1_WT` (height + age + weight, males only — these return `pd.NA` for females and when `weight=None`). All other parameters ignore weight. LLN is the published 5th percentile of the residuals; `zscore()`, `uln()`, and `lms()` return `pd.NA`. Male FEF50/FEF75/FEF25-75/FEF75-85 carry no height term, as published. Two coefficients required editorial judgement against the printed tables; see the class docstring.<br>
 > **ALQEREM_2021** `FEV1FVC` is expressed as a **percentage (0–100)**. The cohort is Jordanian; the paper's title says "a Middle Eastern population". Age is rounded to the nearest 0.25 y for the age-spline lookup, as for the GLI equations. Two coefficients in the published Table 2 are corrected here, both settled against the author's own data set: the male FVC `log(age)` term is `+0.24743`, not `−0.24743` (as printed it predicts an FVC below the FEV1), and the male FEV1/FVC intercept is `4.5068298`, not `4.5057904` (the printed value is inconsistent with the published Table A4 spline by a constant 0.104%).<br>
@@ -161,8 +162,10 @@ RAMSEY_2024 uses the GAMLSS BCCG model with age-dependent spline corrections fro
 ### Oscillometry (IOS/FOT)
 | Class | Population | Age / height range | Parameters | Publication                                                                                           |
 |---|---|---|---|-------------------------------------------------------------------------------------------------------|
-| `SCHULZ_2013` | KORA (German), adults | 40–65 y | R10/15/25/35, X10/20/25/35 | Schulz et al. 2013, DOI: [10.1371/journal.pone.0063366](https://doi.org/10.1371/journal.pone.0063366) |
+| `SCHULZ_2013` | KORA (German), adults | 45–89 y | R10/15/25/35, X10/20/25/35 | Schulz et al. 2013, DOI: [10.1371/journal.pone.0063366](https://doi.org/10.1371/journal.pone.0063366) |
 | `CALOGERO_2013` | Caucasian children (Perth/Viterbo) | 92–159 cm | Rrs6/8/10, Xrs6/8/10, AX, Fres | Calogero et al. 2013, DOI: [10.1002/ppul.22699](https://doi.org/10.1002/ppul.22699)                   |
+
+`SCHULZ_2013` publishes the 5th, 50th and 95th percentiles as equations of their own. Which of them contain the body weight depends on sex, parameter and percentile; those return `pd.NA` without a weight, the others do not need one. The authors recommend the equations for ages 45–85.
 
 `CALOGERO_2013` uses direct height+sex regression with log/sqrt transformations (not LMS). Z-scores are on the transformed scale; positive z always means worse than predicted. `percent()` is defined for Rrs, AX, and Fres; it returns `pd.NA` for Xrs (signed values). `predicted()` returns the median value directly.
 
@@ -236,11 +239,35 @@ All equation classes expose a consistent scalar API and a vectorised `compute()`
 | `zscore(...)` | Z-score relative to the reference distribution |
 | `lln(...)` | Lower limit of normal (5th percentile) |
 | `uln(...)` | Upper limit of normal (95th percentile) |
+| `predicted(...)` | Predicted value (median or mean) |
 | `lms(...)` | Raw (L, M, S) triplet (LMS equations only) |
 | `all(...)` | Tuple of (% predicted, z-score, LLN, ULN) |
 | `compute(df, parameter, ...)` | Evaluates whole DataFrame columns at once; returns a DataFrame of metrics |
+| `age_range(sex, parameter)` | (min, max) age covered; without arguments over all sexes and parameters |
+| `unit(parameter)` | Unit of the parameter, e.g. `'L'`, `'L/s'`, `'%'`, `'fraction'` |
+| `info()` | Metadata of the class: domain, model type, ethnicity codes, parameters that need the weight, units |
 
-**Conventions**: sex as integer (0 = female, 1 = male); age in years; height in cm; measured values in their natural units (L, L/s, mmol/min/kPa, etc.). FEV1/FVC ratios are passed as a fraction (0–1) for LMS-based equations.
+**Conventions**: sex as integer (0 = female, 1 = male); age in years; height in cm; measured values in their natural units (L, L/s, mmol/min/kPa, etc.). Volume ratios (FEV1/FVC, RV/TLC, …) are a fraction (0–1) in some equations and a percentage (0–100) in others; `unit(parameter)` tells which, and a measured ratio on the wrong scale raises a `UnitWarning`.
+
+`percent()`, `zscore()`, `lln()`, `uln()` and `predicted()` accept `sex`, `age`, `height`, `ethnicity`, `parameter` and `value` as keywords in every class and ignore what the equation does not use. The positional order differs between classes, so prefer keywords in code that handles several equations.
+
+### Out-of-range and missing inputs
+
+`set_strategy()` selects what happens to an age or height outside the range of an equation:
+
+| Strategy | Result |
+|---|---|
+| `'ignore'` (default) | `pd.NA` |
+| `'closest'` | The result at the closest limit for which the equation has a value, for that sex and parameter |
+
+```python
+gli = GLI_2021()
+gli.set_strategy('closest')
+gli.lln(1, 85, 178, GLI_2021.Parameters.TLC)            # evaluated at 80 y
+gli.lln(1, float('nan'), 178, GLI_2021.Parameters.TLC)  # pd.NA: nothing to be close to
+```
+
+A missing input (`None`, `NaN`, `pd.NA`) gives a missing result under both strategies. A missing weight only affects results that depend on the weight. `'closest'` changes inputs silently; `set_silence(False)` prints a message for every out-of-range or adjusted value.
 
 ### `compute()` column-mapping arguments
 
@@ -250,9 +277,9 @@ All equation classes expose a consistent scalar API and a vectorised `compute()`
 | `age_col` | `'age'` | Numeric, years |
 | `height_col` | `'height'` | Numeric, cm |
 | `value_col` | `None` | Required for `percent` / `zscore` |
-| `ethnicity_col` | `None` | Required for ethnicity-stratified equations (GLI_2012, HANKINSON_1999) |
-| `weight_col` | `None` | Required for SCHULZ_2013 `lln` / `uln` |
-| `metrics` | `('percent','zscore','lln','uln')` | Any subset |
+| `ethnicity_col` | `None` | Required for ethnicity-stratified equations (GLI_2012, HANKINSON_1999, HSU_1979, LOUW_1996, WANG_1993) |
+| `weight_col` | `None` | For the equations that use weight (SCHULZ_2013, PEREIRA_2007, DESAI_2016, CHHABRA_2014, CHOI_2005); results that need it are `pd.NA` without it |
+| `metrics` | `('percent','zscore','lln','uln')` | Any of these, `'predicted'`, and `'lms'` (adds the columns `L`, `M`, `S`) |
 
 `compute()` is vectorised: the equation is evaluated on whole columns instead of row by row (100,000 rows take about 0.02–0.2 s, depending on the equation). The result is the same as calling the scalar methods on each row: same values, NA rows, column dtypes and exceptions. Out-of-range messages (`set_silence(False)`) are printed once per row. A subclass that overrides `lms()` or a metric method keeps working: `compute()` then calls the scalar methods per row.
 
@@ -330,8 +357,8 @@ df[['fvc_pct', 'fvc_z', 'fvc_lln', 'fvc_uln']] = han.compute(
 
 ### Oscillometry (SCHULZ_2013)
 
-SCHULZ_2013 uses direct percentile regression. `compute()` produces LLN (5th) and ULN (95th);
-the median (50th) is available via `percentiles()`.
+SCHULZ_2013 uses direct percentile regression. `compute()` produces LLN (5th percentile),
+median (`predicted`, 50th) and ULN (95th); `percentiles()` returns all three for one patient.
 
 ```python
 from pyspiro import SCHULZ_2013
@@ -339,17 +366,9 @@ import pandas as pd
 
 s = SCHULZ_2013()
 
-# p05 and p95 via compute()
-result = s.compute(
+df[['R10_p05', 'R10_p50', 'R10_p95']] = s.compute(
     df, SCHULZ_2013.Parameters.R10,
-    weight_col='weight', metrics=('lln', 'uln'))
-df['R10_p05'] = result['lln']
-df['R10_p95'] = result['uln']
-
-# p50 via apply (no single-metric method for the median)
-df['R10_p50'] = df.apply(
-    lambda r: s.percentiles(r.sex, r.age, r.height, r.weight,
-                            SCHULZ_2013.Parameters.R10)[1], axis=1)
+    weight_col='weight', metrics=('lln', 'predicted', 'uln'))
 ```
 
 ### Scalar methods (single patient)
@@ -443,7 +462,7 @@ print(w.classify(nno_ppb=65))    # 'PCD range'
 print(w.classify(nno_ppb=750))   # 'Normal'
 print(w.zscore(65))               # z-score relative to healthy controls (~−4.8)
 
-# PCD severity staging
+# PCD severity staging (experimental: warns on the first classification)
 r   = RAMSEY_2024()
 gli = GLI_2012()
 sev = PCD_SEVERITY()
@@ -648,6 +667,19 @@ fig = plot_centile_curves(
 )
 ```
 
+The function works for every equation class, not only spirometry. The y-axis is labelled with the parameter and its unit:
+
+```python
+from pyspiro import CALOGERO_2013, CHHABRA_2014, GLI_2021
+
+plot_centile_curves(GLI_2021(), sex=0, height=165, parameter=GLI_2021.Parameters.RV_TLC)            # RV/TLC (%)
+plot_centile_curves(CALOGERO_2013(), sex=1, height=130, parameter=CALOGERO_2013.Parameters.Xrs8)    # Xrs8 (hPa·s/L)
+plot_centile_curves(CHHABRA_2014(), sex=1, height=170, parameter=CHHABRA_2014.Parameters.FVC,
+                    weight=70)   # kg, for the parameters listed in info()['weight_parameters']
+```
+
+Not every publication gives a full distribution. Percentiles that an equation does not provide are left out of the chart with a `UserWarning`: `SCHULZ_2013` has the 5th, 50th and 95th percentile, some equations only the predicted value (drawn as the 50th) and the LLN (5th), others the predicted value alone.
+
 ### Centiles on a quotient axis
 
 `plot_quotient_centiles()` draws the same centile curves rescaled onto a physiological quotient axis, with the fixed quotient bands overlaid. The equation supplies the centiles; the quotient supplies only the constant denominator and the band grid.
@@ -675,7 +707,9 @@ fig = plot_quotient_centiles(
 )
 ```
 
-`bands=` overrides the horizontal grid (pass an empty sequence to omit it); `percentiles=`, `age_range=`, `figsize=` and `ax=` behave as in `plot_centile_curves()`.
+The units of both must agree; only FEV1/FVC in percent is converted to the fraction that the quotients use.
+
+`bands=` overrides the horizontal grid (pass an empty sequence to omit it); `percentiles=`, `age_range=`, `weight=`, `figsize=` and `ax=` behave as in `plot_centile_curves()`.
 
 > **Read the falling curves carefully.** This is *not* a centile chart of the quotient — a quotient has no distribution, only a fixed denominator. The curves fall across age even though the denominator does not, because the underlying reference values fall. With GLI global (`BOWERMAN_2022`) for a 175 cm man, the lower limit of normal is FEV1Q ≈ 6.6 at age 20 and ≈ 3.5 at age 90: a fixed quotient is not a fixed centile. The 1st percentile is age-stable; the quotient it produces is not age-neutral to interpret.
 

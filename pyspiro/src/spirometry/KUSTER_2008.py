@@ -16,7 +16,8 @@ class KUSTER_2008(RegressionReference):
     Variables: sex (0=female, 1=male), age (years, 18-80), height (cm).
     Height ranges: males 140-200 cm, females 130-190 cm.
     Parameters: FVC, FEV1, MEF75, MEF50, MEF25, FEV1/FVC%, PEF.
-    Use Parameters.*_LLN variants with lln() to obtain the lower limit of normal.
+    lln() of a parameter (e.g. FVC) evaluates its published LLN equation; the
+    Parameters.*_LLN members select the same equations directly.
 
     Citation:
         Kuster SP, Kuster D, Schindler C, et al. Reference equations for lung
@@ -82,14 +83,25 @@ class KUSTER_2008(RegressionReference):
         (1, Parameters.PEF_LLN): (-3.992, 1.170, 0.00493, -0.000110),
     }
 
+    # The LLN is published as an equation of its own: {parameter: its LLN parameter}
+    _LLN_OF = {
+        Parameters.FVC: Parameters.FVC_LLN,
+        Parameters.FEV1: Parameters.FEV1_LLN,
+        Parameters.MEF75: Parameters.MEF75_LLN,
+        Parameters.MEF50: Parameters.MEF50_LLN,
+        Parameters.MEF25: Parameters.MEF25_LLN,
+        Parameters.FEV1_FVC_PCT: Parameters.FEV1_FVC_LLN,
+        Parameters.PEF: Parameters.PEF_LLN,
+    }
+
     _SCALAR_TYPE = np.float64      # the published equations have always been evaluated with numpy
     _ARRAY_REGRESSION = True
 
-    def lms(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float) -> tuple:
+    def lms(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None) -> tuple:
         """Not applicable — KUSTER_2008 uses direct polynomial equations, not LMS."""
         return pd.NA, pd.NA, pd.NA
 
-    def zscore(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def zscore(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Not applicable — KUSTER_2008 does not publish a standard error."""
         return pd.NA
 
@@ -111,37 +123,35 @@ class KUSTER_2008(RegressionReference):
         return np.exp(c[0] + c[1] * np.log(height) + c[2] * (age) + c[3] * (age ** 2))
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
+        parameter = self.Parameters(parameter)
         age, height, sex, na = self._check_conditions(sex, age, height)
         if self._all_na(na):
             return RegressionResult.missing()
         predicted = self._PREDICTED_EQUATIONS.get((sex, parameter))
-        lln = self._LLN_EQUATIONS.get((sex, parameter))
+        lln = self._LLN_EQUATIONS.get((sex, self._LLN_OF.get(parameter, parameter)))
         return RegressionResult(
             None if predicted is None else self._equation(predicted, age, height),
             lln=None if lln is None else self._equation(lln, age, height),
             na=na)
 
-    def percent(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def percent(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """Return % of predicted."""
         r = self._scalar_regression(sex, age, height, ethnicity, None, parameter)
         if r is not None and r.pred is None:
             raise ValueError(f"Unknown parameter for percent calculation: {parameter}")
         return self._percent(r, value)
 
-    def uln(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
+    def uln(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
         """
         Not implemented — ULN tabulated coefficients are not provided in the KUSTER 2008 publication.
         """
         return pd.NA
 
-    def lln(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float):
-        r = self._scalar_regression(sex, age, height, ethnicity, None, parameter)
-        if r is not None and r.lln is None:
-            raise ValueError(f"Unknown parameter for lln calculation: {parameter}")
-        return self._lln(r)
+    def lln(self, sex: int, age: float, height: float, ethnicity: int = None, parameter: int = None, value: float = None):
+        """Return the lower limit of normal from the published LLN equation of the parameter."""
+        return self._lln(self._scalar_regression(sex, age, height, ethnicity, None, parameter))
 
     def _check_metric(self, metric, parameter, merged):
-        # As percent() and lln(): a parameter without that equation raises unless every row is NA
-        field = {'percent': 'pred', 'lln': 'lln'}.get(metric)
-        if field is not None and (merged.na_for(field) & ~merged.na).any():
+        # As percent(): an LLN parameter has no predicted value; raises unless every row is NA
+        if metric == 'percent' and (merged.na_for('pred') & ~merged.na).any():
             raise ValueError(f"Unknown parameter for {metric} calculation: {parameter}")

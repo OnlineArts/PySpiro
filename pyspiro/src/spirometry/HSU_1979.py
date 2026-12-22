@@ -35,6 +35,9 @@ class HSU_1979(PredictedValueReference):
     _coeffs_csv = 'hsu_1979_coefficients.csv'
     _coeffs_index = ('parameter', 'sex', 'ethnicity')
 
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        return self._AGE_MALE_RANGE if sex == self.Sex.MALE.value else self._AGE_FEMALE_RANGE
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:
@@ -42,8 +45,7 @@ class HSU_1979(PredictedValueReference):
         sex_name = self.Sex(sex).name.lower()
         eth_name = self.Ethnicity(ethnicity).name.lower()
 
-        age_range = self._AGE_MALE_RANGE if sex == self.Sex.MALE.value else self._AGE_FEMALE_RANGE
-        age, na = self._validated(age, age_range, 'age')
+        age, na = self._validated(age, self._age_limits(sex, parameter), 'age')
         height, na = self._validated(height, self._HEIGHT_RANGE, 'height', na)
         if self._all_na(na):
             return RegressionResult.missing()

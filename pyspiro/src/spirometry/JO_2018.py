@@ -38,3 +38,4 @@ class JO_2018(IntegerAgeLMSReference):
         FEV1FVC = 3
 
     _AGE_RANGE = (19, 90)
+    _RATIO_UNIT = "fraction"

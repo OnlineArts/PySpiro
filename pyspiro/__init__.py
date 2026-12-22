@@ -1,6 +1,9 @@
 import numpy
 import pandas as pd
 
+from ._version import __version__
+# Base classes, e.g. to discover the available equations and classifiers
+from .src.reference import Classifier, LMSReference, Reference, RegressionReference, UnitWarning
 from .src.spirometry.LOELOE_2025 import LOELOE_2025
 from .src.spirometry.BOWERMAN_2022 import BOWERMAN_2022
 from .src.spirometry.ALQEREM_2021 import ALQEREM_2021
@@ -210,15 +213,9 @@ class Spiro:
 
     def _apply_schulz_2013(self):
         eq = SCHULZ_2013()
-        # lln/uln (p05/p95) via compute(); p50 still needs apply (no single-metric method).
-        result = eq.compute(
+        self._df[["X10_p05", "X10_p95", "X10_p50"]] = eq.compute(
             self._df, eq.Parameters.X10,
-            weight_col='weight', metrics=('lln', 'uln'))
-        self._df["X10_p05"] = result['lln']
-        self._df["X10_p95"] = result['uln']
-        self._df["X10_p50"] = self._df.apply(
-            lambda r: eq.percentiles(r.sex, r.age, r.height, r.weight, eq.Parameters.X10)[1],
-            axis=1)
+            weight_col='weight', metrics=('lln', 'uln', 'predicted'))
 
     def _apply_scapis_2023(self):
         eq = SCAPIS_2023()

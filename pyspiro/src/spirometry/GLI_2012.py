@@ -1,4 +1,4 @@
-from ..reference import SplineReference
+from ..reference import SplineReference, _nan_if_missing
 from enum import Enum
 import numpy
 import pandas
@@ -71,7 +71,7 @@ class GLI_2012(SplineReference):
         age = self.validate_range(age, self._EQUATION_ONLY_AGE_RANGE, "age")
         if age is pandas.NA:
             return pandas.NA, pandas.NA, pandas.NA
-        return self._equation_only_equation(c, parameter, age, height)
+        return self._equation_only_equation(c, parameter, age, _nan_if_missing(height))
 
     def _equation_only_equation(self, c, parameter, age, height) -> tuple:
         # FEV0.75 uses age itself, FEV0.75/FVC uses ln(age) (look-up workbook, "NOTE: Age, not log(Age)")
@@ -81,9 +81,16 @@ class GLI_2012(SplineReference):
         s = numpy.exp(c.loc["p0"] + (c.loc["p1"] * age_term))
         return l, m, s
 
+    _RATIO_UNIT = "fraction"
+
     _ARRAY_LMS = True
 
-    def lms(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float) -> tuple:
+    def _age_limits(self, sex: int, parameter) -> tuple:
+        if self.Parameters(parameter) in self._EQUATION_ONLY:
+            return self._EQUATION_ONLY_AGE_RANGE
+        return super()._age_limits(sex, parameter)
+
+    def lms(self, sex: int, age: float, height: float, ethnicity: int, parameter: int, value: float = None) -> tuple:
         """Return the (L, M, S) triplet for the given inputs."""
         self._check_ethnicity(ethnicity)
         parameter = self.Parameters(parameter)
@@ -106,6 +113,10 @@ class GLI_2012(SplineReference):
         s = numpy.exp(c.loc["p0"] + (c.loc["p1"] * numpy.log(age)) + (c.loc["p2"] * AfrAm) + (c.loc["p3"] * NEAsia) + (c.loc["p4"] * SEAsia) + (c.loc["p5"] * Other) + sspline)
 
         return l, m, s
+
+    def predicted(self, sex, age, height, ethnicity=None, parameter=None, value=None):
+        """Return the predicted median M."""
+        return super().predicted(sex, age, height, ethnicity, parameter, value)
 
     def _lms_arrays(self, sex, age, height, ethnicity, parameter) -> tuple:
         for code in numpy.unique(ethnicity):

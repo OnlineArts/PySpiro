@@ -216,9 +216,11 @@ class TestComputeSchulz2013(unittest.TestCase):
         self.assertEqual(list(result.columns), ['lln', 'uln'])
         self.assertFalse(result.isna().any().any())
 
-    def test_missing_weight_col_raises(self):
-        with self.assertRaises(ValueError):
-            self.eq.compute(self.df, self.param, metrics=('lln',))
+    def test_missing_weight_col_is_a_missing_weight(self):
+        result = self.eq.compute(self.df, self.param, metrics=('lln',))['lln']
+        for got, sex, age, height in zip(result, self.df['sex'], self.df['age'], self.df['height']):
+            expected = self.eq.lln(sex, age, height, parameter=self.param)
+            self.assertTrue(got == expected if pd.notna(expected) else pd.isna(got))
 
     def test_custom_column_names(self):
         df = self.df.rename(columns={

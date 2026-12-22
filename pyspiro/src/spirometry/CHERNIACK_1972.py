@@ -32,6 +32,8 @@ class CHERNIACK_1972(PredictedValueReference):
     _coeffs_csv = 'cherniack_1972_coefficients.csv'
     _coeffs_index = ('parameter', 'sex')
 
+    _UNITS = {"MVV": "L/min"}
+
     _ARRAY_REGRESSION = True
 
     def _regression(self, sex, age, height, ethnicity, weight, parameter) -> RegressionResult:

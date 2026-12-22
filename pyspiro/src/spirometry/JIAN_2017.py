@@ -1,4 +1,4 @@
-from ..reference import LMSReference
+from ..reference import LMSReference, _nan_if_missing
 from enum import Enum
 import importlib.resources
 import math
@@ -103,7 +103,7 @@ class JIAN_2017(LMSReference):
         sspline = float(row[f'{prefix}_Sspline'])
         lspline = float(row[f'{prefix}_Lspline'])
 
-        return self._equation(c, age, height, sspline, mspline, lspline)
+        return self._equation(c, age, _nan_if_missing(height), sspline, mspline, lspline)
 
     def _sex_lms_arrays(self, sex: int, age, height, ethnicity, parameter) -> tuple:
         prefix = f'{self.Parameters(parameter).name}_{self._sex_label(sex)}'

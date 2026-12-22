@@ -73,6 +73,30 @@ class TestSchulz2013LLNAndULN(unittest.TestCase):
         self.assertLess(lln, uln)
 
 
+class TestSchulz2013AgainstTableS1(unittest.TestCase):
+
+    def setUp(self):
+        self.s = SCHULZ_2013()
+
+    def test_male_resistance_uln(self):
+        # Table S1, men, 95%: e.g. R10 = 1.1499931 + 0.0005800 age - 0.0048548 height
+        for name, intercept, age, height, quantile in (('R10', 1.1499931, 0.0005800, -0.0048548, 0.36),
+                                                       ('R15', 1.2066933, 0.0000320, -0.0051061, 0.33),
+                                                       ('R25', 1.0242570, -0.0002410, -0.0040161, 0.31),
+                                                       ('R35', 1.0792848, -0.0005261, -0.0041102, 0.34)):
+            with self.subTest(parameter=name):
+                uln = self.s.uln(M, 60, 175, 80, SCHULZ_2013.Parameters[name], None)
+                self.assertAlmostEqual(uln, intercept + age * 60 + height * 175, places=9)
+                self.assertAlmostEqual(uln, quantile, delta=0.03)
+
+    def test_percentiles_are_ordered_and_physiological(self):
+        for param in SCHULZ_2013.Parameters:
+            for sex, height, weight in ((F, 162, 70), (M, 175, 82)):
+                with self.subTest(param=param.name, sex=sex):
+                    p5, p50, p95 = self.s.percentiles(sex, 65, height, weight, param)
+                    self.assertTrue(p5 < p50 < p95 < 1)
+
+
 class TestSchulz2013NotImplemented(unittest.TestCase):
 
     def setUp(self):

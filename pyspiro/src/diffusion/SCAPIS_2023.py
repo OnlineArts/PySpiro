@@ -1,4 +1,4 @@
-from ..reference import LMSReference
+from ..reference import LMSReference, _is_missing, _nan_if_missing
 from enum import Enum
 import importlib.resources
 import numpy
@@ -60,21 +60,27 @@ class SCAPIS_2023(LMSReference):
         l = c.loc['L']
         return l, m, s
 
+    _RATIO_UNIT = "fraction"
+    _UNITS = {
+        "post_BD_DLCO": "mmol/min/kPa",
+        "post_BD_KCO": "mmol/min/kPa/L",
+    }
+
     _ARRAY_LMS = True
 
-    def lms(self, sex: int, age: float, height: float, parameter: int, value: float) -> tuple:
+    def lms(self, sex: int, age: float, height: float, parameter: int, value: float = None) -> tuple:
         """Return the (L, M, S) triplet for the given inputs."""
-        age = self.validate_range(round(age * 10) / 10, self._age_range, "age")
+        if not _is_missing(age):
+            age = round(age * 10) / 10
+        age = self.validate_range(age, self._age_range, "age")
         if age is pandas.NA:
             return pandas.NA, pandas.NA, pandas.NA
 
         sspline, mspline = self.__get_splines(sex, age, parameter)
         c = self.__coefficients["%s_%s" % (self.Parameters(parameter).name, self.Sex(sex).name.lower())]
-        return self._equation(c, age, height, sspline, mspline)
+        return self._equation(c, age, _nan_if_missing(height), sspline, mspline)
 
     def _sex_lms_arrays(self, sex: int, age, height, ethnicity, parameter) -> tuple:
-        if numpy.isnan(age).any():
-            raise ValueError("cannot convert float NaN to integer")    # as round(age * 10) in lms()
         column = "%s_%s" % (self.Parameters(parameter).name, self.Sex(sex).name.lower())
         # numpy.round rounds half to even, as round() does
         age, na = self._validate_range_array(numpy.round(age * 10) / 10, self._age_range, "age")

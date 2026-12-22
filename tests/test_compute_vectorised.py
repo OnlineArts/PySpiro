@@ -23,6 +23,7 @@ from pyspiro import CRAPO_1981, GLI_2012, GLI_2017, KUSTER_2008, ALQEREM_2019
 from pyspiro.src.reference import LMSReference, Reference
 
 METRICS = ('percent', 'zscore', 'lln', 'uln')
+ALL_METRICS = METRICS + ('predicted',)
 
 
 def _cohort(n=48, seed=11, with_nan=False):
@@ -46,6 +47,8 @@ def _cohort(n=48, seed=11, with_nan=False):
     if with_nan:
         df.loc[df.index[::7], 'height'] = np.nan
         df.loc[df.index[3::11], 'value'] = np.nan
+        df.loc[df.index[2::9], 'age'] = np.nan
+        df.loc[df.index[1::5], 'weight'] = np.nan
     return df
 
 
@@ -75,6 +78,7 @@ def _outcome(fn):
     try:
         with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
             warnings.simplefilter('ignore', RuntimeWarning)     # the scalar methods warn on invalid powers
+            warnings.simplefilter('ignore', pyspiro.UnitWarning)    # one value column serves all parameters
             return fn()
     except Exception as e:  # noqa: BLE001 - the exception type is part of the behaviour
         return type(e)
@@ -132,8 +136,8 @@ class TestComputeMatchesScalarMethods(unittest.TestCase):
         for parameter in type(eq).Parameters:
             for strategy in ('ignore', 'closest'):
                 eq.set_strategy(strategy)
-                together = _outcome(lambda: compute(METRICS))
-                for metric in METRICS:
+                together = _outcome(lambda: compute(ALL_METRICS))
+                for metric in ALL_METRICS:
                     label = '%s %s %s %s' % (name, parameter.name, strategy, metric)
                     if isinstance(together, type):      # some metric raises: check each on its own
                         got = _outcome(lambda: compute((metric,))[metric])
@@ -150,7 +154,7 @@ class TestComputeMatchesScalarMethods(unittest.TestCase):
             with self.subTest(equation=name):
                 self._check(name, eq, df)
 
-    def test_missing_heights_and_values(self):
+    def test_missing_ages_heights_weights_and_values(self):
         df = _cohort(n=36, with_nan=True)
         for name, eq in _instances():
             with self.subTest(equation=name):
@@ -197,8 +201,6 @@ class TestComputeVectorisedBehaviour(unittest.TestCase):
         df = _cohort(n=10).assign(age=50.0, height=170.0)
         with self.assertRaises(ValueError):
             KUSTER_2008().compute(df, KUSTER_2008.Parameters.FVC_LLN, value_col='value', metrics=('percent',))
-        with self.assertRaises(ValueError):
-            KUSTER_2008().compute(df, KUSTER_2008.Parameters.FVC, value_col='value', metrics=('lln',))
 
     def test_all_rows_out_of_range(self):
         df = _cohort(n=10).assign(age=5.0)

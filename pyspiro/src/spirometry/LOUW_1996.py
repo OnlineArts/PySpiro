@@ -46,6 +46,10 @@ class LOUW_1996(PredictedValueReference):
         VITALOGRAPH = 2
 
     # Observed ranges of the 'healthy' group (Table III), which the equations were fitted on.
+    class Ethnicity(Enum):
+        BLACK = 0
+        WHITE = 1
+
     _AGE_RANGE = (20, 70)                  # black 20-70, white 22-68
     _HEIGHT_BLACK_RANGE = (155.0, 191.0)   # cm, standing height
     _HEIGHT_WHITE_RANGE = (163.0, 206.0)   # cm, standing height
