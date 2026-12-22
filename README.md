@@ -719,4 +719,4 @@ The units of both must agree; only FEV1/FVC in percent is converted to the fract
 
 If you use pyspiro in your research, please cite:
 
-> Hendrik Pott, Roman Martin. pyspiro v1.0.0. doi:10.5281/zenodo.15519193
+> Hendrik Pott, Roman Martin. pyspiro v1.0.1. doi:10.5281/zenodo.15519193
