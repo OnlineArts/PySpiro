@@ -9,6 +9,7 @@ First submission of pyspiro 1.0.2, an R interface to the Python package
   * without Python (as on CRAN machines)
   * with Python 3.14 and pyspiro 1.0.2, `NOT_CRAN=true` (all tests and
     examples run)
+* win-builder: R-devel (2026-12-21 r91136 ucrt), Windows Server 2022 x64
 
 ## Python dependency
 
