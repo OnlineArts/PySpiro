@@ -1,0 +1,371 @@
+---
+title: "Use cases"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Use cases}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+
+
+> **For research use only.** The results must not be used for clinical
+> decision making, diagnosis or any medical purpose.
+
+This vignette walks through typical research tasks, from raw data to
+interpreted results. For installation see `vignette("setup")`; for a short
+tour of the functions see `vignette("pyspiro")`.
+
+
+``` r
+library(pyspiro)
+```
+
+## 1. From raw data to an interpretation
+
+Data from lung function laboratories rarely follow the conventions of
+reference equations: columns have their own names, sex is coded as labels or
+as 1/2, and some values are missing.
+
+
+``` r
+raw <- data.frame(
+  patient   = sprintf("P%02d", 1:8),
+  gender    = c("M", "F", "F", "M", "M", "F", "M", NA),
+  age_years = c(54, 67, 38, 71, 45, 29, 62, 50),
+  height_cm = c(178, 160, 171, 169, 183, 165, 175, 170),
+  fev1_l    = c(2.41, 1.32, 3.05, 1.65, 2.95, 3.10, 2.40, 2.90),
+  fvc_l     = c(4.02, 2.10, 3.71, 3.24, 3.55, 3.70, 2.90, 3.80),
+  tlc_l     = c(7.10, NA, 5.20, 6.90, NA, NA, 4.60, NA)
+)
+raw$ratio <- raw$fev1_l / raw$fvc_l
+```
+
+`spiro_compute()` maps the columns by name. Sex labels such as `"M"` and
+`"F"` are recognised; a numeric 1/2 coding has to be recoded explicitly
+with `as_spiro_sex(x, female = 2, male = 1)`, because guessing it could
+silently swap the reference values.
+
+Here we use the race-neutral GLI global equations (`BOWERMAN_2022`) for
+spirometry and GLI 2021 for the total lung capacity. Note that FEV1/FVC is a
+fraction for the GLI equations.
+
+
+``` r
+spiro <- spiro_compute(
+  raw, "BOWERMAN_2022",
+  parameters = c(FEV1 = "fev1_l", FVC = "fvc_l", FEV1FVC = "ratio"),
+  metrics = c("percent", "zscore", "lln"),
+  sex = "gender", age = "age_years", height = "height_cm"
+)
+volumes <- spiro_compute(
+  raw, "GLI_2021", parameters = c(TLC = "tlc_l"), metrics = "zscore",
+  sex = "gender", age = "age_years", height = "height_cm"
+)
+res <- cbind(raw["patient"], spiro, volumes)
+res[, c("patient", "FEV1_percent", "FEV1_zscore", "FVC_zscore",
+        "FEV1FVC_zscore", "TLC_zscore")]
+#>   patient FEV1_percent FEV1_zscore FVC_zscore FEV1FVC_zscore TLC_zscore
+#> 1     P01        66.97  -2.1425419 -0.7877688    -2.51505459 -0.1628881
+#> 2     P02        61.98  -2.0861343 -1.2770063    -2.05982781         NA
+#> 3     P03        93.21  -0.4744712 -0.4410554    -0.09481756 -0.9810335
+#> 4     P04        61.61  -2.3003289 -0.4861999    -2.83453576  0.6735022
+#> 5     P05        71.16  -1.9647436 -2.2161236     0.59073067         NA
+#> 6     P06        98.44  -0.1137075  0.0252229    -0.35893016         NA
+#> 7     P07        75.17  -1.5727504 -1.9439146     0.75720600 -2.8024558
+#> 8     P08           NA          NA         NA             NA         NA
+```
+
+Patient P08 has no recorded sex, so all values are `NA` instead of an error.
+TLC was measured in four patients only.
+
+Now the ATS/ERS 2022 interpretation. `TLC_z` is optional: where it is
+missing (`NA`), the classifier is called without it and reports what
+spirometry alone can say: P05 has a low FVC with a preserved ratio but no
+TLC ("Possible restriction"), while for P07 the measured TLC confirms a
+restrictive defect.
+
+
+``` r
+res$pattern <- spiro_classify(
+  res, "ATS_ERS_2022",
+  FEV1_z = "FEV1_zscore", FVC_z = "FVC_zscore",
+  FEV1FVC_z = "FEV1FVC_zscore", TLC_z = "TLC_zscore"
+)
+res$severity <- spiro_classify(res, "LF_SEVERITY_2022", z = "FEV1_zscore")
+res$below_lln <- raw$fev1_l < res$FEV1_lln
+res[, c("patient", "pattern", "severity", "below_lln")]
+#>   patient              pattern severity below_lln
+#> 1     P01          Obstructive     Mild      TRUE
+#> 2     P02          Obstructive     Mild      TRUE
+#> 3     P03               Normal   Normal     FALSE
+#> 4     P04          Obstructive     Mild      TRUE
+#> 5     P05 Possible restriction     Mild      TRUE
+#> 6     P06               Normal   Normal     FALSE
+#> 7     P07          Restrictive   Normal     FALSE
+#> 8     P08                 <NA>     <NA>        NA
+table(res$pattern, useNA = "ifany")
+#> 
+#>                        Normal                   Obstructive  Obstructive with reduced FVC 
+#>                             2                             3                             0 
+#> Mixed obstructive-restrictive          Possible restriction                   Restrictive 
+#>                             0                             1                             1 
+#>          Non-specific pattern                          <NA> 
+#>                             0                             1
+```
+
+Both classifications are ordered factors, so they sort and tabulate in a
+clinically meaningful order.
+
+## 2. Race-specific or race-neutral equations?
+
+The choice between GLI 2012 (with ethnicity-specific equations) and the
+race-neutral GLI global equations changes who falls below the lower limit
+of normal. With a simulated cohort:
+
+
+``` r
+set.seed(42)
+n <- 2000
+cohort <- data.frame(
+  sex = rbinom(n, 1, 0.5),
+  age = round(runif(n, 20, 80)),
+  ethnicity = sample(1:4, n, replace = TRUE)  # GLI 2012: 1-4 (see spiro_doc("GLI_2012"))
+)
+cohort$height <- round(ifelse(cohort$sex == 1, rnorm(n, 176, 7), rnorm(n, 163, 6)))
+cohort$fev1 <- round(ifelse(cohort$sex == 1, rnorm(n, 3.5, 0.75), rnorm(n, 2.6, 0.55)), 2)
+
+gli2012 <- spiro_compute(cohort, "GLI_2012", c(FEV1 = "fev1"),
+                         ethnicity = "ethnicity", metrics = "zscore")
+global <- spiro_compute(cohort, "BOWERMAN_2022", c(FEV1 = "fev1"),
+                        metrics = "zscore")
+
+low_2012 <- gli2012$FEV1_zscore < -1.645
+low_global <- global$FEV1_zscore < -1.645
+table(`GLI 2012` = low_2012, `GLI global` = low_global)
+#>         GLI global
+#> GLI 2012 FALSE TRUE
+#>    FALSE  1540   33
+#>    TRUE    121  306
+
+# Share below the LLN by ethnicity code
+round(100 * cbind(
+  `GLI 2012` = tapply(low_2012, cohort$ethnicity, mean),
+  `GLI global` = tapply(low_global, cohort$ethnicity, mean)
+), 1)
+#>   GLI 2012 GLI global
+#> 1     27.9       16.0
+#> 2     12.3       17.2
+#> 3     32.3       19.2
+#> 4     14.1       15.6
+```
+
+## 3. Sensitivity analysis across many equations
+
+`spiro_compare()` evaluates the same parameter with every equation that
+defines it. Equations whose populations do not cover a patient (e.g.
+paediatric ones for adults) are flagged as not applicable.
+
+
+``` r
+adults <- cohort[1:300, ]
+cmp <- spiro_compare(adults, "FEV1", value = "fev1", metrics = c("zscore", "lln"))
+head(cmp)
+#>   row       equation   zscore      lln applicable status
+#> 1   1   AGARWAL_2020 5.982510 1.402765       TRUE     ok
+#> 2   1   ALQEREM_2019 4.787139 1.630579       TRUE     ok
+#> 3   1   ALQEREM_2021       NA       NA      FALSE     ok
+#> 4   1  BOWERMAN_2022 5.154555 1.845772       TRUE     ok
+#> 5   1 CHERNIACK_1972       NA       NA      FALSE     ok
+#> 6   1   CHHABRA_2014       NA       NA      FALSE     ok
+```
+
+The share of patients below the LLN, per equation:
+
+
+``` r
+cmp$below <- adults$fev1[cmp$row] < cmp$lln   # NA where an equation gives no LLN
+by_eq <- data.frame(
+  n = tapply(!is.na(cmp$below), cmp$equation, sum),
+  below_lln = tapply(cmp$below, cmp$equation, sum, na.rm = TRUE)
+)
+by_eq <- by_eq[by_eq$n > 0, ]
+by_eq$percent_below <- round(100 * by_eq$below_lln / by_eq$n, 1)
+by_eq[order(by_eq$percent_below), ]
+#>                 n below_lln percent_below
+#> AGARWAL_2020  288        19           6.6
+#> ALQEREM_2019  298        41          13.8
+#> CHHABRA_2014  250        38          15.2
+#> DESAI_2016    284        44          15.5
+#> BOWERMAN_2022 300        48          16.0
+#> PRATA_2018    283        54          19.1
+#> GLI_2012      300        59          19.7
+#> JO_2018       300        64          21.3
+#> LOELOE_2025   157        36          22.9
+#> KUBOTA_2014   300        70          23.3
+#> KUSTER_2008   300        82          27.3
+#> PEREIRA_2007  291        82          28.2
+#> JIAN_2017     300        88          29.3
+#> SLIMAN_1981   202        96          47.5
+```
+
+`n` differs between equations because their age and height ranges cover
+different parts of the cohort. Equations without published LLNs (the classic
+"predicted value only" equations) do not appear; see the `model` column of
+`spiro_equations()`.
+
+## 4. Lung volumes and diffusion capacity
+
+The GLI equations for static lung volumes (`GLI_2021`) and for the
+transfer factor (`GLI_2017`) work the same way. Mind the units: litres for
+volumes, but **RV/TLC in percent** for GLI 2021; SI units (mmol/min/kPa,
+and mmol/min/kPa/L for KCO) for `TLCO` and `KCO_SI`.
+
+
+``` r
+spiro_parameters("GLI_2021", units = TRUE)
+#>   parameter unit
+#> 1       FRC    L
+#> 2       TLC    L
+#> 3        RV    L
+#> 4    RV_TLC    %
+#> 5       ERV    L
+#> 6        IC    L
+#> 7        VC    L
+```
+
+
+``` r
+pft <- data.frame(sex = c(1, 0, 1), age = c(58, 44, 70), height = c(180, 166, 172),
+                  tlc = c(7.4, 4.1, 6.0), rv = c(2.9, 1.4, 3.1),
+                  tlco = c(7.9, 5.2, 4.1), kco = c(1.25, 1.45, 0.98))
+pft$rv_tlc <- 100 * pft$rv / pft$tlc   # GLI 2021: RV/TLC in %
+spiro_compute(pft, "GLI_2021", c(TLC = "tlc", RV = "rv", RV_TLC = "rv_tlc"),
+              metrics = c("zscore", "uln"))
+#>    TLC_zscore  TLC_uln   RV_zscore   RV_uln RV_TLC_zscore RV_TLC_uln
+#> 1 -0.02896117 8.899220  1.16066892 3.213729      1.675665   39.00184
+#> 2 -2.34404145 6.569267 -0.07721001 2.249017      1.272760   36.61055
+#> 3 -0.73813318 8.019219  1.12623823 3.478266      2.327665   46.72840
+spiro_compute(pft, "GLI_2017", c(TLCO = "tlco", KCO_SI = "kco"),
+              metrics = c("percent", "zscore", "lln"))
+#>   TLCO_percent TLCO_zscore TLCO_lln KCO_SI_percent KCO_SI_zscore KCO_SI_lln
+#> 1        82.36   -1.144462 7.221482          87.51   -0.83938158   1.086234
+#> 2        71.00   -2.329494 5.767616         100.05    0.00345074   1.139391
+#> 3        50.56   -3.404175 5.966631          71.28   -1.84282295   1.020273
+```
+
+A ratio on the wrong scale would give implausible z-scores without an
+error, so pyspiro checks the scale and warns:
+
+
+``` r
+z <- spiro_compute(pft, "GLI_2021", list(RV_TLC = pft$rv / pft$tlc), metrics = "zscore")
+#> Warning: GLI_2021: RV_TLC is expected in percent (0-100), got 0.391892 (3 values)
+```
+
+## 5. Patients outside an equation's age range
+
+GLI 2021 covers 5 to 80 years. For an 84-year-old patient there are three
+options: report `NA` (the default), clamp the age to the boundary
+(`strategy = "closest"`), or use a physiological quotient, which needs no
+reference population at all.
+
+
+``` r
+elderly <- data.frame(sex = 1, age = 84, height = 174, tlc = 5.1)
+spiro_compute(elderly, "GLI_2021", c(TLC = "tlc"), metrics = c("percent", "zscore"))
+#>   TLC_percent TLC_zscore
+#> 1          NA         NA
+spiro_compute(elderly, "GLI_2021", c(TLC = "tlc"), metrics = c("percent", "zscore"),
+              strategy = "closest")
+#>   TLC_percent TLC_zscore
+#> 1       75.89  -1.780788
+spiro_quotient(elderly, c(TLC = "tlc"), metrics = c("quotient", "band"))
+#>   TLC_quotient TLC_band
+#> 1         1.96        1
+```
+
+Quotients are not a replacement for reference equations; see
+`spiro_doc("KNOX_BROWN_2026")` for the authors' caveats.
+
+## 6. A one-patient summary
+
+A small helper that reports one measurement with several equations, e.g.
+for a case report in a study:
+
+
+``` r
+patient_summary <- function(sex, age, height, fev1, fvc) {
+  d <- data.frame(sex = sex, age = age, height = height, FEV1 = fev1, FVC = fvc,
+                  FEV1FVC = fev1 / fvc)
+  rows <- lapply(c("BOWERMAN_2022", "GLI_2012", "KUBOTA_2014"), function(eq) {
+    r <- spiro_compute(d, eq, c("FEV1", "FVC", "FEV1FVC"),
+                       metrics = c("percent", "zscore"), ethnicity = 1)
+    data.frame(equation = eq,
+               FEV1 = sprintf("%.0f%% (z %.2f)", r$FEV1_percent, r$FEV1_zscore),
+               FVC = sprintf("%.0f%% (z %.2f)", r$FVC_percent, r$FVC_zscore),
+               FEV1FVC_z = round(r$FEV1FVC_zscore, 2))
+  })
+  do.call(rbind, rows)
+}
+patient_summary(sex = "female", age = 63, height = 158, fev1 = 1.45, fvc = 2.30)
+#>        equation          FEV1           FVC FEV1FVC_z
+#> 1 BOWERMAN_2022 67% (z -1.86) 85% (z -0.87)     -2.14
+#> 2      GLI_2012 64% (z -2.34) 80% (z -1.32)     -2.09
+#> 3   KUBOTA_2014 66% (z -2.80) 82% (z -1.52)     -3.30
+```
+
+## 7. Centile charts
+
+
+``` r
+cc <- spiro_centiles("GLI_2017", "TLCO", sex = 0, height = 165,
+                     ages = seq(5, 85, by = 0.5), percentiles = c(5, 50, 95))
+plot(cc, age = c(35, 52, 68), value = c(6.9, 5.4, 4.0),
+     ylab = "TLCO (mmol/min/kPa)")
+```
+
+![plot of chunk centiles-tlco](workflows-centiles-tlco-1.png)
+
+## 8. Python features without an R wrapper
+
+Every pyspiro class is available as a Python object. For example the
+survival statistics published with the physiological quotients:
+
+
+``` r
+kbq <- spiro_object("KNOX_BROWN_2026")
+P <- kbq$Parameters
+str(kbq$hazard_ratio(P$DLCO_SI, site = "RPH", model = "unadjusted"))
+#> List of 5
+#>  $ hr        : num 0.51
+#>  $ ci        :List of 2
+#>   ..$ : num 0.49
+#>   ..$ : num 0.53
+#>  $ p         : chr "<0.001"
+#>  $ c_index   : num 0.73
+#>  $ c_index_ci:List of 2
+#>   ..$ : num 0.72
+#>   ..$ : num 0.73
+str(kbq$cohort_reference(P$FEV1, site = "CUH", stratum = "age_ge_70"))
+#> List of 3
+#>  $ n   : int 1911
+#>  $ mean: num 4.27
+#>  $ sd  : num 1.51
+```
+
+## 9. Reproducibility
+
+Report the versions with your results. The R and Python versions are equal
+in their first three components (see `vignette("setup")`):
+
+
+``` r
+packageVersion("pyspiro")
+#> [1] '1.0.2'
+pyspiro_version()
+#> [1] "1.0.2"
+```
+
+and cite the package with `citation("pyspiro")` together with the original
+publication of each equation (shown by `spiro_doc()`).

@@ -1,0 +1,204 @@
+---
+title: "Getting started with pyspiro"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with pyspiro}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+# Precomputed vignette: knit with vignettes/precompute.R where Python and
+# pyspiro are available; CRAN builds the static result.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.path = "pyspiro-",
+                      fig.width = 7, fig.height = 4.5, dpi = 96)
+```
+
+> **For research use only.** The results must not be used for clinical
+> decision making, diagnosis or any medical purpose.
+
+The R package **pyspiro** is an interface to the Python package
+[pyspiro](https://github.com/OnlineArts/PySpiro): lung function reference
+equations for spirometry, static lung volumes, diffusion capacity,
+oscillometry and multiple breath washout, severity classifiers and
+physiological quotients.
+
+## Setup
+
+```{r setup}
+library(pyspiro)
+```
+
+Nothing else is needed. The first call that needs Python provisions a
+cached Python environment with pyspiro (through `reticulate::py_require()`,
+using `uv`). For persistent environments, servers, Docker, offline machines
+and troubleshooting, see `vignette("setup")`; for complete analysis
+workflows, see `vignette("workflows")`.
+
+```{r}
+pyspiro_version()
+```
+
+## What is available
+
+```{r}
+eqs <- spiro_equations()
+nrow(eqs)
+head(eqs[, c("equation", "domain", "model", "ethnicity", "age_min", "age_max")], 10)
+spiro_parameters("GLI_2012")
+```
+
+`spiro_doc()` shows the documentation of any equation or classifier,
+including input conventions (e.g. ethnicity codes or whether a ratio is a
+fraction or a percentage) and the citation:
+
+```{r}
+spiro_doc("BOWERMAN_2022")
+```
+
+## Evaluating a cohort
+
+`spiro_compute()` takes a data frame and evaluates one or more parameters in
+a single vectorised call. Sex is coded 0 = female, 1 = male (labels such as
+`"male"` are accepted too), age in years and height in cm.
+
+```{r}
+cohort <- data.frame(
+  id = 1:6,
+  sex = c(1, 0, 1, 0, 1, NA),
+  age = c(45, 62, 30, 25, 70, 50),
+  height = c(175, 162, 181, 168, 170, 172),
+  ethnicity = c(1, 1, 2, 3, 4, 1),
+  fev1 = c(2.8, 1.9, 4.1, 3.2, NA, 3.0),
+  fvc = c(3.9, 2.6, 5.0, 3.8, 3.2, 4.0)
+)
+
+spiro_compute(cohort, "GLI_2012", c(FEV1 = "fev1", FVC = "fvc"),
+              ethnicity = "ethnicity")
+```
+
+Rows with missing demographics get `NA` for all metrics; a missing measured
+value only affects `percent` and `zscore`. Choose metrics, rename the result
+columns and append them to the data:
+
+```{r}
+res <- spiro_compute(cohort, "BOWERMAN_2022", c(FEV1 = "fev1", FVC = "fvc"),
+                     metrics = c("zscore", "lln", "predicted"),
+                     names = "{parameter}.{metric}", append = TRUE)
+res[, c("id", "FEV1.zscore", "FEV1.lln", "FEV1.predicted")]
+```
+
+Inputs can also be vectors, e.g. for a single patient:
+
+```{r}
+spiro_compute(equation = "GLI_2021", parameters = list(TLC = 5.1, RV = 2.6),
+              sex = "male", age = 82, height = 178)
+```
+
+The patient is 82, outside the age range of GLI 2021 (5--80 years), so the
+result is `NA`. `strategy = "closest"` clamps the age to the boundary
+instead:
+
+```{r}
+spiro_compute(equation = "GLI_2021", parameters = list(TLC = 5.1, RV = 2.6),
+              sex = "male", age = 82, height = 178, strategy = "closest")
+```
+
+## Speed
+
+All rows are evaluated in one call into Python, which uses pyspiro's
+vectorised implementation:
+
+```{r}
+set.seed(1)
+n <- 100000
+big <- data.frame(sex = rbinom(n, 1, 0.5), age = runif(n, 20, 80),
+                  height = runif(n, 150, 195), fev1 = runif(n, 2, 4),
+                  fvc = runif(n, 2.5, 5))
+system.time(
+  big_res <- spiro_compute(big, "BOWERMAN_2022", c(FEV1 = "fev1", FVC = "fvc"),
+                           metrics = c("percent", "zscore", "lln", "uln", "predicted"))
+)
+```
+
+## Comparing equations
+
+`spiro_compare()` evaluates one parameter with several (by default all)
+equations, matching parameters by name:
+
+```{r}
+patient <- data.frame(sex = 1, age = 45, height = 175, ethnicity = 1, FEV1 = 2.8)
+cmp <- spiro_compare(patient, "FEV1")
+cmp[cmp$applicable, c("equation", "percent", "zscore")]
+```
+
+`applicable` is `FALSE` where the inputs are out of range for an equation
+(here the paediatric ones) or it publishes no such metric. Equations that
+cannot be evaluated at all say why in `status`, e.g. without an ethnicity
+code:
+
+```{r}
+cmp2 <- spiro_compare(patient[, c("sex", "age", "height", "FEV1")], "FEV1")
+cmp2[cmp2$status != "ok", c("equation", "status")]
+```
+
+## From z-scores to interpretation
+
+Classifiers take their inputs by their pyspiro names. Here the ATS/ERS 2022
+interpretation pattern and severity from GLI z-scores:
+
+```{r}
+z <- spiro_compute(cohort, "GLI_2012", c(FEV1 = "fev1", FVC = "fvc"),
+                   ethnicity = "ethnicity", metrics = "zscore")
+cohort$ratio <- cohort$fev1 / cohort$fvc
+z$FEV1FVC_zscore <- spiro_compute(cohort, "GLI_2012", c(FEV1FVC = "ratio"),
+                                  ethnicity = "ethnicity", metrics = "zscore")[[1]]
+
+data.frame(
+  id = cohort$id,
+  pattern = spiro_classify(z, "ATS_ERS_2022", FEV1_z = "FEV1_zscore",
+                           FVC_z = "FVC_zscore", FEV1FVC_z = "FEV1FVC_zscore"),
+  severity = spiro_classify(z, "LF_SEVERITY_2022", z = "FEV1_zscore")
+)
+```
+
+Some classifiers also provide scores:
+
+```{r}
+spiro_classify(classifier = "BODE", bmi = c(20, 27), fev1p = c(45, 70),
+               mmrc = c(2, 1), walk6m = c(300, 420), method = "score")
+spiro_classifiers()[, c("classifier", "methods")]
+```
+
+## Physiological quotients
+
+A quotient expresses a measurement as a multiple of its 1st percentile and
+needs no age, height or ethnicity:
+
+```{r}
+spiro_quotient(cohort, c(FEV1 = "fev1", FVC = "fvc"),
+               metrics = c("quotient", "band"))
+```
+
+## Centile curves
+
+```{r centiles}
+cc <- spiro_centiles("GLI_2012", "FEV1", sex = 1, height = 175, ethnicity = 1,
+                     ages = seq(6, 90, by = 0.5))
+plot(cc, age = c(30, 55, 72), value = c(4.1, 2.9, 2.2))
+```
+
+## Direct access to Python
+
+Anything not wrapped is available through the Python objects:
+
+```{r}
+gli <- spiro_object("GLI_2012")
+gli$percent(1L, 40, 175, 1L, gli$Parameters$FEV1, 3.2)
+```
+
+## Citation
+
+```{r}
+citation("pyspiro")
+```

@@ -1,0 +1,15 @@
+bibentry(
+  bibtype = "Manual",
+  title = "pyspiro: Lung Function Reference Equations",
+  author = c(person("Hendrik", "Pott"), person("Roman", "Martin")),
+  year = if (is.null(meta$`Date/Publication`)) "2026" else
+    substr(meta$`Date/Publication`, 1, 4),
+  note = paste("Version", meta$Version, "(Python package and R interface)"),
+  doi = "10.5281/zenodo.15519193",
+  url = "https://github.com/OnlineArts/PySpiro",
+  textVersion = paste(
+    "Hendrik Pott, Roman Martin (2026).",
+    "pyspiro: Lung Function Reference Equations.",
+    "doi:10.5281/zenodo.15519193"
+  )
+)

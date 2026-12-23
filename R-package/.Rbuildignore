@@ -1,0 +1,9 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^LICENSE\.md$
+^cran-comments\.md$
+^README\.Rmd$
+^vignettes/.*\.Rmd\.orig$
+^vignettes/precompute\.R$
+^\.lintr$
+^inst/python/__pycache__$

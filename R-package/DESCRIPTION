@@ -1,0 +1,52 @@
+Package: pyspiro
+Type: Package
+Title: Lung Function Reference Equations via 'pyspiro'
+Version: 1.0.2
+Authors@R: c(
+    person("Roman", "Martin", , "web.github@online-arts.de", role = c("aut", "cre", "cph"),
+           comment = c(ORCID = "0000-0001-7678-7856")),
+    person("Hendrik", "Pott", , "hendrik.pott@uni-marburg.de", role = c("aut", "cph"),
+           comment = c(ORCID = "0000-0002-6842-143X")),
+    person("Bernd", "Schmeck", , "bernd.schmeck@uni-marburg.de", role = "aut",
+           comment = c(ORCID = "0000-0002-2767-3606")),
+    person("Dominik", "Heider", , "dominik.heider@uni-muenster.de", role = "aut",
+           comment = c(ORCID = "0000-0002-3108-8311"))
+  )
+Description: Interface to the 'Python' package 'pyspiro', which implements
+    lung function reference equations for spirometry, static lung volumes,
+    diffusion capacity, oscillometry and multiple breath washout, among them
+    the Global Lung Function Initiative equations (Quanjer et al. 2012
+    <doi:10.1183/09031936.00080312>; Bowerman et al. 2023
+    <doi:10.1164/rccm.202205-0963OC>). Computes percent predicted, z-scores,
+    lower and upper limits of normal and predicted values for whole cohorts
+    in single vectorised calls, compares equations, applies severity
+    classifiers such as the 2022 European Respiratory Society/American
+    Thoracic Society interpretation patterns (Stanojevic et al. 2022
+    <doi:10.1183/13993003.01499-2021>), and computes physiological quotients
+    and centile curves. The 'Python' dependency is provisioned automatically
+    through 'reticulate'; version X.Y.Z of this package uses version X.Y.Z of
+    'pyspiro'. For research use only, not for clinical decisions.
+License: MIT + file LICENSE
+URL: https://github.com/OnlineArts/PySpiro
+BugReports: https://github.com/OnlineArts/PySpiro/issues
+Depends:
+    R (>= 4.1.0)
+Imports:
+    graphics,
+    grDevices,
+    reticulate (>= 1.41.0),
+    stats,
+    utils
+Suggests:
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+SystemRequirements: Python (>= 3.10) and the 'pyspiro' Python module of
+    the same version as this package (first three version components);
+    installed automatically by 'reticulate' via 'uv' on first use.
+Config/testthat/edition: 3
+Encoding: UTF-8
+Language: en-GB
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.0

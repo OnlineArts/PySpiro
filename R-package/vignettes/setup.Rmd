@@ -1,0 +1,235 @@
+---
+title: "Installation and Python setup"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Installation and Python setup}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+# Nothing in this vignette is evaluated: it describes setups and needs no
+# Python.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+The R package **pyspiro** runs the Python package
+[pyspiro](https://pypi.org/project/pyspiro/) through
+[reticulate](https://rstudio.github.io/reticulate/). This vignette explains
+how Python is set up, the alternatives for servers, containers and offline
+machines, and how to fix common problems.
+
+## Quick start
+
+```{r}
+install.packages("pyspiro")
+library(pyspiro)
+
+# The first call that needs Python sets everything up:
+spiro_compute(equation = "BOWERMAN_2022", parameters = list(FEV1 = 2.8),
+              sex = 1, age = 45, height = 175)
+```
+
+On the first call, reticulate downloads a suitable Python and the Python
+package pyspiro (with numpy and pandas) into a cache managed by
+[uv](https://docs.astral.sh/uv/). This needs internet access once and takes
+a few seconds; later sessions reuse the cache and start quickly.
+You do not need to install Python, create environments or run `pip`.
+
+Check the setup with:
+
+```{r}
+pyspiro_available()     # TRUE once Python and pyspiro can be loaded
+pyspiro_version()       # version of the Python package in use
+reticulate::py_config() # which Python is in use, and where
+```
+
+## Versions
+
+The R package and the Python package share version numbers. R pyspiro
+**X.Y.Z** uses exactly Python pyspiro **X.Y.Z**: the requirement is pinned
+to `pyspiro==X.Y.Z`. Fixes to the R side only are released as **X.Y.Z.N**
+(e.g. 1.0.2.1) and keep using Python X.Y.Z.
+
+So updating the R package (`update.packages()`) also moves you to the
+matching Python version; the automatic setup provisions it on the next
+start. If you manage Python yourself (see below) and the versions differ,
+the package warns.
+
+## Choosing a setup
+
+| Situation | Recommended setup |
+|---|---|
+| Desktop or laptop with internet | the default: nothing to do |
+| You want one persistent, inspectable environment | [a dedicated virtualenv or conda environment](#a-dedicated-environment) |
+| Python with pyspiro is already installed | [use your Python](#an-existing-python) |
+| Server, Shiny or Posit Connect deployment, Docker, HPC | [pre-built environment](#servers-containers-and-hpc) |
+| No internet access | [offline installation](#offline-machines) |
+| Behind a proxy | [set the proxy variables](#proxies) |
+
+### A dedicated environment
+
+`install_pyspiro()` creates a virtual environment (or a conda environment)
+with the matching version of pyspiro:
+
+```{r}
+install_pyspiro()                    # virtualenv "r-pyspiro"
+install_pyspiro(method = "conda")    # or a conda environment
+install_pyspiro(envname = "~/envs/pyspiro")  # or at a path of your choice
+```
+
+Then select it in every session *before* Python starts, and switch off the
+automatic setup. The easiest way is your `~/.Renviron` and `~/.Rprofile`
+(open them with `usethis::edit_r_environ()` and `usethis::edit_r_profile()`):
+
+```sh
+# ~/.Renviron
+RETICULATE_PYTHON=~/.virtualenvs/r-pyspiro/bin/python
+# Windows: RETICULATE_PYTHON=C:/Users/<you>/Documents/.virtualenvs/r-pyspiro/Scripts/python.exe
+```
+
+```r
+# ~/.Rprofile
+options(pyspiro.py_require = FALSE)
+```
+
+`reticulate::virtualenv_python("r-pyspiro")` prints the exact path of the
+Python executable to use.
+
+Alternatively, at the top of a script:
+
+```{r}
+options(pyspiro.py_require = FALSE)
+reticulate::use_virtualenv("r-pyspiro", required = TRUE)
+library(pyspiro)
+```
+
+### An existing Python
+
+If you already use a Python installation, install the matching pyspiro
+version there:
+
+```sh
+python -m pip install "pyspiro==1.0.2"   # the version of the R package
+```
+
+and point reticulate to it with `RETICULATE_PYTHON` as above (or
+`reticulate::use_python()`), together with
+`options(pyspiro.py_require = FALSE)`.
+
+### Servers, containers and HPC
+
+On machines where many users or jobs run R, build one environment in
+advance and point everybody to it, so that nothing is downloaded at run
+time:
+
+```sh
+python3 -m venv /opt/pyspiro-env
+/opt/pyspiro-env/bin/pip install "pyspiro==1.0.2"
+```
+
+```sh
+# R's site-wide Renviron (R_HOME/etc/Renviron.site) or the job environment:
+RETICULATE_PYTHON=/opt/pyspiro-env/bin/python
+```
+
+```r
+# R_HOME/etc/Rprofile.site, or at the top of the app or script:
+options(pyspiro.py_require = FALSE)
+```
+
+A Docker image, for example:
+
+```dockerfile
+FROM rocker/r-ver:4.5
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+ && python3 -m venv /opt/pyspiro-env \
+ && /opt/pyspiro-env/bin/pip install --no-cache-dir "pyspiro==1.0.2" \
+ && R -q -e 'install.packages("pyspiro")'
+ENV RETICULATE_PYTHON=/opt/pyspiro-env/bin/python
+RUN echo 'options(pyspiro.py_require = FALSE)' >> /usr/local/lib/R/etc/Rprofile.site
+```
+
+For Shiny apps and Posit Connect, follow your platform's instructions for
+Python environments with reticulate and set `RETICULATE_PYTHON`
+accordingly.
+
+### Offline machines
+
+Download the packages on a machine with internet access (same operating
+system and Python version as the target):
+
+```sh
+python -m pip download "pyspiro==1.0.2" -d pyspiro-wheels
+```
+
+copy the folder over, and install from it without internet:
+
+```sh
+python -m venv ~/pyspiro-env
+~/pyspiro-env/bin/pip install --no-index --find-links pyspiro-wheels "pyspiro==1.0.2"
+```
+
+Then use the environment as described in
+[A dedicated environment](#a-dedicated-environment).
+
+### Proxies
+
+The automatic setup downloads through uv, which honours the usual proxy
+variables. Set them in `~/.Renviron`:
+
+```sh
+HTTPS_PROXY=http://proxy.example.org:8080
+HTTP_PROXY=http://proxy.example.org:8080
+```
+
+## Troubleshooting
+
+**"The Python package 'pyspiro' could not be loaded."** The message gives
+the reason. The usual causes:
+
+* *No internet access on first use.* Use a dedicated environment or the
+  offline installation.
+* *Another Python is already running in the session.* reticulate can use
+  only one Python per R session, chosen when it first starts. If another
+  package started Python before pyspiro could declare its requirement, that
+  Python may lack pyspiro. Restart R and load pyspiro first, or install
+  pyspiro into the environment that the other package uses.
+* *`RETICULATE_PYTHON` points to an environment without pyspiro.* Install
+  it there (`pip install "pyspiro==<version>"`) or unset the variable.
+* *The environment has a different pyspiro version.* The message says which
+  version is needed; install it.
+
+**Warning "The Python package pyspiro X is in use, but this R package ... is
+built and tested for pyspiro Y".** Your own environment has another version.
+Results and the set of available equations may differ. Install the matching
+version:
+
+```{r}
+install_pyspiro()   # always installs the matching version
+```
+
+**Which Python is used?**
+
+```{r}
+reticulate::py_config()
+reticulate::py_require()   # requirements declared in this session
+```
+
+**Start from scratch.** Restart R. The automatic environments live in uv's
+cache; `uv cache dir` shows where, and `uv cache clean` removes them. They
+are re-created on the next start. A dedicated environment can be removed
+with `reticulate::virtualenv_remove("r-pyspiro")` (or
+`reticulate::conda_remove("r-pyspiro")`).
+
+## In scripts and packages
+
+* `pyspiro_available()` tells whether pyspiro can be used, for example to
+  skip an analysis step. In non-interactive sessions it does not start
+  Python unless you ask it to (`pyspiro_available(initialize = TRUE)`), so
+  that automated checks have no side effects.
+* For reproducibility, report both versions:
+  `packageVersion("pyspiro")` (R) and `pyspiro_version()` (Python). They are
+  equal in the first three components.
+* Other packages can depend on pyspiro like on any R package. In their
+  tests, use `testthat::skip_if_not(pyspiro::pyspiro_available())`.
