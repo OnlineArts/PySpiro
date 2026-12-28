@@ -72,7 +72,7 @@ class HANKINSON_1999(RegressionReference):
         ('female', 'african_american', 'child'): (118.0, 184.0),  # 46.5–72.4 in
         ('female', 'mexican_american', 'child'): (114.0, 172.0),  # 44.9–67.7 in
         ('female', 'caucasian',        'adult'): (145.0, 180.0),  # 57.1–70.9 in
-        ('female', 'african_american', 'adult'): (146.0, 180.0),  # 57.5–70.9 in
+        ('female', 'african_american', 'adult'): (136.0, 180.0),  # 53.5–70.9 in
         ('female', 'mexican_american', 'adult'): (136.0, 172.0),  # 53.5–67.7 in
     }
 

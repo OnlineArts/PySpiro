@@ -66,11 +66,11 @@ class TestEccs1993Percent(unittest.TestCase):
         result_25 = self.e.percent(M, 25, 170, parameter=ECCS_1993.Parameters.FIVC, value=3.0)
         self.assertAlmostEqual(result_18, result_25, places=5)
 
-    def test_male_fef25_not_clamped(self):
-        # FEF25 male is NOT clamped: age 20 and 25 give different results
+    def test_male_fef25_age_clamped_below_25(self):
+        # FEF25 male: age clamped to 25 for subjects 18–25
         result_20 = self.e.percent(M, 20, 170, parameter=ECCS_1993.Parameters.FEF25, value=5.0)
         result_25 = self.e.percent(M, 25, 170, parameter=ECCS_1993.Parameters.FEF25, value=5.0)
-        self.assertNotAlmostEqual(result_20, result_25, places=5)
+        self.assertAlmostEqual(result_20, result_25, places=5)
 
     def test_female_fvc_age_clamped_below_25(self):
         # All female params are clamped: FVC at age 20 == FVC at age 25

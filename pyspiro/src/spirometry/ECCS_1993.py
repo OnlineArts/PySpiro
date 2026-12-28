@@ -11,9 +11,8 @@ class ECCS_1993(PredictedValueReference):
     European Respiratory Journal 1992–1993; Supplement 15–16: 5–40.
 
     Linear equations using height in cm and age in years. FEV1/FVC expressed as
-    a percentage. Per the paper's note, for subjects aged 18–25 the predicted
-    mean equals that for age 25. For males this applies to FEF75, FEF25_75,
-    PEFR, and FIVC; for females it applies to all parameters.
+    a percentage. For subjects aged 18–25 the predicted mean equals that for
+    age 25 (all parameters, both sexes).
     No LLN published; lln(), uln(), and zscore() return pd.NA.
     """
 
@@ -28,11 +27,7 @@ class ECCS_1993(PredictedValueReference):
         PEFR = 8
         FIVC = 9
 
-    _MALE_AGE_CLAMP_PARAMS = frozenset({'FEF75', 'FEF25_75', 'PEFR', 'FIVC'})
-    _FEMALE_AGE_CLAMP_PARAMS = frozenset({
-        'FVC', 'FEV1', 'FEV1FVC', 'FEF25', 'FEF50', 'FEF75', 'FEF25_75', 'PEFR', 'FIVC'
-    })
-    _FEF_AGE_MIN = 25
+    _PREDICTION_AGE_MIN = 25
 
     _AGE_RANGE = (18, 70)
     _HEIGHT_MALE_RANGE = (155.0, 195.0)    # 61–76.8 in
@@ -54,8 +49,7 @@ class ECCS_1993(PredictedValueReference):
         if self._all_na(na):
             return RegressionResult.missing()
 
-        clamp_params = self._MALE_AGE_CLAMP_PARAMS if sex == self.Sex.MALE.value else self._FEMALE_AGE_CLAMP_PARAMS
-        effective_age = self._maximum(age, self._FEF_AGE_MIN) if param_name in clamp_params else age
+        effective_age = self._maximum(age, self._PREDICTION_AGE_MIN)
 
         row = self._row((param_name, sex_name))
         if row is None:
