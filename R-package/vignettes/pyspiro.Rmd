@@ -34,7 +34,7 @@ workflows, see `vignette("workflows")`.
 
 ``` r
 pyspiro_version()
-#> [1] "1.0.2"
+#> [1] "1.0.3"
 ```
 
 ## What is available
@@ -184,7 +184,7 @@ system.time(
                            metrics = c("percent", "zscore", "lln", "uln", "predicted"))
 )
 #>    user  system elapsed 
-#>   0.061   0.031   0.092
+#>   0.058   0.031   0.090
 ```
 
 ## Comparing equations
@@ -347,7 +347,7 @@ citation("pyspiro")
 #>     title = {pyspiro: Lung Function Reference Equations},
 #>     author = {Hendrik Pott and Roman Martin},
 #>     year = {2026},
-#>     note = {Version 1.0.2 (Python package and R interface)},
+#>     note = {Version 1.0.3 (Python package and R interface)},
 #>     doi = {10.5281/zenodo.15519193},
 #>     url = {https://github.com/OnlineArts/PySpiro},
 #>   }

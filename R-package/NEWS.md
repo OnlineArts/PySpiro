@@ -1,3 +1,11 @@
+# pyspiro 1.0.3
+* Uses Python pyspiro 1.0.3, which corrects several reference equations:
+  * `DESAI_2016`: coefficients for FEF25-75 and FEF50.
+  * `WARWICK_1980`: FEF75 coefficient for females.
+  * `ECCS_1993`: ages 18-25 now use the prediction for age 25 for all
+    parameters in both sexes.
+  * `HANKINSON_1999`: minimum height for African American women is 136 cm.
+
 # pyspiro 1.0.2
 
 * Initial CRAN release: R interface to the Python package pyspiro 1.0.2.

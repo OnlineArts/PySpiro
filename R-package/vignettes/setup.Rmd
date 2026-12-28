@@ -110,7 +110,7 @@ If you already use a Python installation, install the matching pyspiro
 version there:
 
 ```sh
-python -m pip install "pyspiro==1.0.2"   # the version of the R package
+python -m pip install "pyspiro==1.0.3"   # the version of the R package
 ```
 
 and point reticulate to it with `RETICULATE_PYTHON` as above (or
@@ -125,7 +125,7 @@ time:
 
 ```sh
 python3 -m venv /opt/pyspiro-env
-/opt/pyspiro-env/bin/pip install "pyspiro==1.0.2"
+/opt/pyspiro-env/bin/pip install "pyspiro==1.0.3"
 ```
 
 ```sh
@@ -144,7 +144,7 @@ A Docker image, for example:
 FROM rocker/r-ver:4.5
 RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
  && python3 -m venv /opt/pyspiro-env \
- && /opt/pyspiro-env/bin/pip install --no-cache-dir "pyspiro==1.0.2" \
+ && /opt/pyspiro-env/bin/pip install --no-cache-dir "pyspiro==1.0.3" \
  && R -q -e 'install.packages("pyspiro")'
 ENV RETICULATE_PYTHON=/opt/pyspiro-env/bin/python
 RUN echo 'options(pyspiro.py_require = FALSE)' >> /usr/local/lib/R/etc/Rprofile.site
@@ -160,14 +160,14 @@ Download the packages on a machine with internet access (same operating
 system and Python version as the target):
 
 ```sh
-python -m pip download "pyspiro==1.0.2" -d pyspiro-wheels
+python -m pip download "pyspiro==1.0.3" -d pyspiro-wheels
 ```
 
 copy the folder over, and install from it without internet:
 
 ```sh
 python -m venv ~/pyspiro-env
-~/pyspiro-env/bin/pip install --no-index --find-links pyspiro-wheels "pyspiro==1.0.2"
+~/pyspiro-env/bin/pip install --no-index --find-links pyspiro-wheels "pyspiro==1.0.3"
 ```
 
 Then use the environment as described in
