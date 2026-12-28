@@ -51,7 +51,7 @@ class DESAI_2016(RegressionReference):
                     return None
                 return (-1.867 + 0.057 * height - 0.023 * age + 0.024 * weight, 1.08, False)
             elif param == self.Parameters.FEF25_75:
-                return (0.044 + 0.009 * height - 0.008 * age, 0.270, True)
+                return (0.044 + 0.009 * height - 0.0115 * age, 0.270, True)
             elif param == self.Parameters.FEF50:
                 return (-0.033 + 0.010 * height - 0.008 * age, 0.275, True)
             elif param == self.Parameters.FEF75:
@@ -68,7 +68,7 @@ class DESAI_2016(RegressionReference):
             elif param == self.Parameters.FEF25_75:
                 return (-0.270 + 0.012 * height - 0.017 * age, 0.318, True)
             elif param == self.Parameters.FEF50:
-                return (-0.299 + 0.009 * height - 0.013 * age, 0.311, True)
+                return (-0.299 + 0.012 * height - 0.013 * age, 0.311, True)
             elif param == self.Parameters.FEF75:
                 if weight is None:
                     return None
